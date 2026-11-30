@@ -1,6 +1,6 @@
 # OnlineArcade
 
-An original, responsive browser arcade built with Next.js, React, TypeScript, Tailwind, Phaser, Three.js, Node.js and Socket.IO. The lobby uses original illustrated covers. Phaser, Three.js and Canvas render the games.
+An original, responsive browser arcade built with Next.js, React, TypeScript, Tailwind, Phaser, Three.js, Node.js and Socket.IO. Phaser, Three.js and Canvas render the games.
 
 ## Local development
 
