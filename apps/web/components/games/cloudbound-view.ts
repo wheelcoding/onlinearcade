@@ -363,7 +363,7 @@ export function createCloudView(
         const c = s.crumble.get(p.id);
         g.rotation.z =
           c && c.left > 0 ? Math.sin(s.time * 45) * (0.02 * (1.3 - c.left)) : 0;
-        crystals[i].visible = !s.crystals.has(p.id);
+        crystals[i].visible = p.id >= s.startAt && !s.crystals.has(p.id);
         crystals[i].position.set(
           v.x,
           p.y + 1.8 + Math.sin(s.time * 2 + i) * 0.12,
@@ -450,13 +450,37 @@ export function createCloudView(
     },
   };
 }
+
+const CANVAS_THEMES = [
+  {
+    sky: ["#29365d", "#7b9aaf", "#f8c8a6"],
+    surface: ["#bdd6a0", "#769c7b"],
+    leaf: "#e2a980",
+  },
+  {
+    sky: ["#1d3159", "#669ab5", "#c6e3dc"],
+    surface: ["#b7d8d6", "#7399a5"],
+    leaf: "#78b7af",
+  },
+  {
+    sky: ["#211f48", "#63567f", "#dec0bf"],
+    surface: ["#d7bad8", "#9180b0"],
+    leaf: "#d897bc",
+  },
+] as const;
+
 function createCloudCanvas(target: HTMLElement): CloudView {
   const canvas = document.createElement("canvas"),
-    ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas unavailable");
+    backdrop = document.createElement("canvas"),
+    g = canvas.getContext("2d"),
+    bg = backdrop.getContext("2d");
+  if (!g || !bg) throw new Error("Canvas unavailable");
+  canvas.setAttribute("aria-label", "Cloudbound floating islands");
   target.appendChild(canvas);
   let w = 960,
-    h = 540;
+    h = 540,
+    lastTheme = -1;
+  let follow: { x: number; y: number; z: number } | null = null;
   const resize = () => {
     w = Math.max(1, target.clientWidth);
     h = Math.max(1, target.clientHeight);
@@ -465,71 +489,229 @@ function createCloudCanvas(target: HTMLElement): CloudView {
     canvas.height = h * ratio;
     canvas.style.width = w + "px";
     canvas.style.height = h + "px";
+    backdrop.width = w;
+    backdrop.height = h;
+    lastTheme = -1;
+  };
+  const drawSky = (region: number) => {
+    const theme = CANVAS_THEMES[region];
+    const sky = bg.createLinearGradient(0, 0, 0, h);
+    theme.sky.forEach((color, index) => sky.addColorStop(index / 2, color));
+    bg.fillStyle = sky;
+    bg.fillRect(0, 0, w, h);
+    const sx = w * 0.81,
+      sy = h * 0.22,
+      radius = Math.min(w, h) * 0.17;
+    const light = bg.createRadialGradient(sx, sy, 0, sx, sy, radius);
+    light.addColorStop(0, "#ffe4bba1");
+    light.addColorStop(1, "#ffe4bb00");
+    bg.fillStyle = light;
+    bg.fillRect(sx - radius, sy - radius, radius * 2, radius * 2);
+    bg.fillStyle = "#fff1cebc";
+    bg.beginPath();
+    bg.arc(sx, sy, radius * 0.3, 0, Math.PI * 2);
+    bg.fill();
+    if (region === 2) {
+      for (let i = 0; i < 68; i++) {
+        bg.globalAlpha = 0.24 + (i % 5) * 0.11;
+        bg.beginPath();
+        bg.arc(
+          (((i * 97) % 719) / 719) * w,
+          (((i * 43) % 271) / 271) * h * 0.5,
+          0.7 + (i % 4) * 0.35,
+          0,
+          Math.PI * 2,
+        );
+        bg.fill();
+      }
+      bg.globalAlpha = 1;
+    }
+    for (let band = 0; band < 3; band++) {
+      bg.fillStyle = ["#f9e1cd2c", "#ffe9d243", "#fff3e364"][band];
+      for (let i = 0; i < 9; i++) {
+        const x = (((i * 107 + band * 43) % 809) / 808) * w;
+        const y = h * (0.33 + band * 0.25 + Math.sin(i * 7 + band) * 0.11);
+        const width = w * (0.07 + (i % 4) * 0.025 + band * 0.024);
+        const height = h * (0.012 + band * 0.012);
+        bg.beginPath();
+        bg.ellipse(x, y, width, height, 0, 0, Math.PI * 2);
+        bg.ellipse(
+          x - width * 0.29,
+          y - height * 0.48,
+          width * 0.42,
+          height * 0.93,
+          0,
+          0,
+          Math.PI * 2,
+        );
+        bg.ellipse(
+          x + width * 0.19,
+          y - height * 0.6,
+          width * 0.48,
+          height * 0.85,
+          0,
+          0,
+          Math.PI * 2,
+        );
+        bg.fill();
+      }
+    }
+  };
+  const poly = (points: { x: number; y: number }[], fill: string) => {
+    g.fillStyle = fill;
+    g.beginPath();
+    points.forEach((point, i) =>
+      i ? g.lineTo(point.x, point.y) : g.moveTo(point.x, point.y),
+    );
+    g.closePath();
+    g.fill();
   };
   resize();
   return {
     mode: "2d",
     resize,
-    draw(s) {
-      const g = ctx!,
-        scale = Math.min(w / 23, h / 15),
-        project = (x: number, y: number, z: number) => ({
-          x: w / 2 - (x - s.x) * scale,
-          y: h * 0.65 - (z - s.z) * scale * 0.5 - (y - s.y) * scale,
-        });
+    draw(s, dt) {
+      if (!follow || s.respawnPulse > 0.94) follow = { x: s.x, y: s.y, z: s.z };
+      const blend = 1 - Math.exp(-dt * 9);
+      follow.x += (s.x - follow.x) * blend;
+      follow.y += (s.y - follow.y) * blend;
+      follow.z += (s.z - follow.z) * blend;
+      const camera = follow;
+      const scale = Math.min(w / (w < h ? 18 : 23), h / 15);
+      const project = (x: number, y: number, z: number) => ({
+        x: w / 2 - (x - camera.x) * scale,
+        y: h * 0.65 - (z - camera.z) * scale * 0.5 - (y - camera.y) * scale,
+      });
       g.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
-      const sky = g.createLinearGradient(0, 0, 0, h);
-      sky.addColorStop(
-        0,
-        s.reached < 10 ? "#b6cedc" : s.reached < 20 ? "#a2bad3" : "#9195bc",
-      );
-      sky.addColorStop(1, "#f1d7bb");
-      g.fillStyle = sky;
-      g.fillRect(0, 0, w, h);
-      g.fillStyle = "#fff3df77";
-      for (let i = 0; i < 20; i++) {
-        const x = (Math.sin(i * 27) * 0.5 + 0.5) * w,
-          y = (i * 73) % h;
-        g.beginPath();
-        g.ellipse(x, y, 45 + (i % 3) * 20, 14, 0, 0, Math.PI * 2);
-        g.fill();
+      const region = Math.min(2, Math.floor(s.reached / 10));
+      if (region !== lastTheme) {
+        drawSky(region);
+        lastTheme = region;
       }
-      for (const p of [...CLOUD_PLATFORMS].reverse()) {
+      g.drawImage(backdrop, 0, 0);
+      for (let i = CLOUD_PLATFORMS.length - 1; i >= 0; i--) {
+        const p = CLOUD_PLATFORMS[i];
         if (p.z < s.z - 10 || p.z > s.z + 50 || !s.visible(p)) continue;
         const v = s.pose(p),
-          a = project(v.x - p.w / 2, p.y, p.z - p.d / 2),
-          b = project(v.x + p.w / 2, p.y, p.z - p.d / 2),
-          c = project(v.x + p.w / 2, p.y, p.z + p.d / 2),
-          d = project(v.x - p.w / 2, p.y, p.z + p.d / 2);
-        const poly = (points: { x: number; y: number }[], fill: string) => {
-          g.fillStyle = fill;
-          g.beginPath();
-          points.forEach((v, i) =>
-            i ? g.lineTo(v.x, v.y) : g.moveTo(v.x, v.y),
-          );
-          g.closePath();
-          g.fill();
+          center = project(v.x, p.y, p.z),
+          width = p.w * scale,
+          depth = p.d * scale * 0.5,
+          left = center.x - width / 2,
+          top = center.y - depth / 2,
+          base = top + depth,
+          right = left + width;
+        if (base + 3.7 * scale < 0 || top - 2 * scale > h) continue;
+        const theme = CANVAS_THEMES[Math.min(2, Math.floor(p.id / 10))];
+        const tip = {
+          x: center.x + Math.sin(p.id * 3.7) * width * 0.13,
+          y: base + scale * 3.5,
         };
-        poly([a, b, { x: (a.x + b.x) / 2, y: a.y + scale * 3 }], "#8c8098");
-        poly([b, c, { x: (a.x + b.x) / 2, y: a.y + scale * 3 }], "#726e89");
-        const top =
-          p.id % 10 === 0
-            ? "#eed39f"
-            : p.kind === "crumble"
-              ? "#c2a8b2"
-              : p.id < 10
-                ? "#9ac4ac"
-                : p.id < 20
-                  ? "#b0d4df"
-                  : "#c4b0db";
-        poly([a, b, c, d], top);
-        g.strokeStyle = "#fff1ce";
-        g.lineWidth = 2;
+        const shoulder = { x: right - width * 0.12, y: base + scale * 0.68 };
+        const darkFace = { x: left + width * 0.29, y: base + scale * 1.85 };
+        poly(
+          [
+            { x: left, y: base },
+            { x: right, y: base },
+            shoulder,
+            tip,
+            darkFace,
+            { x: left + width * 0.09, y: base + scale * 0.8 },
+          ],
+          "#665871",
+        );
+        poly(
+          [
+            { x: left + width * 0.28, y: base },
+            { x: center.x + width * 0.09, y: base },
+            tip,
+            darkFace,
+          ],
+          "#504959",
+        );
+        poly(
+          [
+            { x: center.x + width * 0.09, y: base },
+            { x: right, y: base },
+            shoulder,
+            tip,
+          ],
+          "#8b7585",
+        );
+        g.strokeStyle = "#e9bda745";
+        g.lineWidth = 1.2;
         g.beginPath();
-        g.moveTo(a.x, a.y);
-        [b, c, d, a].forEach((v) => g.lineTo(v.x, v.y));
+        g.moveTo(left + width * 0.1, base + scale * 0.8);
+        g.lineTo(left + width * 0.54, base + scale * 0.91);
+        g.lineTo(right - width * 0.13, base + scale * 0.72);
         g.stroke();
-        const center = project(v.x, p.y, p.z);
+        const landmark = p.kind === "checkpoint" || p.kind === "goal";
+        const shade = g.createLinearGradient(left, top, right, base);
+        shade.addColorStop(0, landmark ? "#f2dbac" : theme.surface[0]);
+        shade.addColorStop(1, landmark ? "#cba781" : theme.surface[1]);
+        g.fillStyle = shade;
+        g.fillRect(left, top, width, depth);
+        g.strokeStyle = landmark ? "#ffe2a7" : "#f8eed9a8";
+        g.lineWidth = landmark ? 2.2 : 1.4;
+        g.strokeRect(left, top, width, depth);
+        g.fillStyle = "#3b394321";
+        const bands = Math.ceil(p.w / 1.35);
+        for (let col = 1; col < bands; col++) {
+          g.fillRect(left + (col / bands) * width, top + 2, 1, depth - 4);
+        }
+        g.fillRect(left + 2, top + depth * 0.3, width - 4, 1);
+        g.fillRect(left + 2, top + depth * 0.72, width - 4, 1);
+        if (p.kind === "crumble") {
+          g.strokeStyle = "#57394ec4";
+          g.lineWidth = 1.7;
+          g.beginPath();
+          g.moveTo(left + width * 0.25, top + 1);
+          g.lineTo(left + width * 0.45, top + depth * 0.36);
+          g.lineTo(left + width * 0.36, top + depth * 0.62);
+          g.lineTo(left + width * 0.55, base - 1);
+          g.stroke();
+        }
+        for (const side of [-1, 1]) {
+          const x = center.x + side * width * 0.38;
+          const y = top + depth * 0.23;
+          g.fillStyle = "#333c3e38";
+          g.beginPath();
+          g.ellipse(
+            x + scale * 0.1,
+            y + 1,
+            scale * 0.43,
+            scale * 0.14,
+            0,
+            0,
+            Math.PI * 2,
+          );
+          g.fill();
+          if (landmark || p.id % 3 === 0) {
+            const trunk = scale * (landmark ? 0.85 : 0.36);
+            g.fillStyle = "#63505e";
+            g.fillRect(x - scale * 0.07, y - trunk, scale * 0.14, trunk);
+            g.fillStyle = theme.leaf;
+            g.beginPath();
+            g.ellipse(
+              x - trunk * 0.2,
+              y - trunk,
+              trunk * 0.57,
+              trunk * 0.34,
+              -0.2,
+              0,
+              Math.PI * 2,
+            );
+            g.ellipse(
+              x + trunk * 0.14,
+              y - trunk * 1.24,
+              trunk * 0.44,
+              trunk * 0.3,
+              0.1,
+              0,
+              Math.PI * 2,
+            );
+            g.fill();
+          }
+        }
         if (p.kind === "checkpoint" || p.kind === "goal") {
           g.strokeStyle = "#fff3c2";
           g.lineWidth = 3;
@@ -560,16 +742,33 @@ function createCloudCanvas(target: HTMLElement): CloudView {
           );
           g.stroke();
         }
-        if (!s.crystals.has(p.id)) {
-          const cr = project(v.x, p.y + 1.8, p.z);
+        if (p.id >= s.startAt && !s.crystals.has(p.id)) {
+          const cr = project(
+            v.x,
+            p.y + 1.6 + Math.sin(s.time * 3.7 + p.id) * 0.13,
+            p.z,
+          );
+          const size = Math.max(5, scale * 0.16);
+          g.fillStyle = "#ffe6ad42";
+          g.beginPath();
+          g.arc(cr.x, cr.y, size * 1.6, 0, Math.PI * 2);
+          g.fill();
           poly(
             [
-              { x: cr.x, y: cr.y - 9 },
-              { x: cr.x + 6, y: cr.y },
-              { x: cr.x, y: cr.y + 9 },
-              { x: cr.x - 6, y: cr.y },
+              { x: cr.x, y: cr.y - size },
+              { x: cr.x + size * 0.62, y: cr.y },
+              { x: cr.x, y: cr.y + size },
+              { x: cr.x - size * 0.62, y: cr.y },
             ],
-            "#ffe5a2",
+            "#ffdc91",
+          );
+          poly(
+            [
+              { x: cr.x, y: cr.y - size },
+              { x: cr.x, y: cr.y + size },
+              { x: cr.x - size * 0.62, y: cr.y },
+            ],
+            "#fff4d3",
           );
         }
         if (p.id === s.reached + 1) {
@@ -579,7 +778,7 @@ function createCloudCanvas(target: HTMLElement): CloudView {
           g.beginPath();
           g.ellipse(center.x, center.y, pulse, pulse * 0.32, 0, 0, Math.PI * 2);
           g.stroke();
-          g.fillStyle = "#344153";
+          g.fillStyle = "#292942";
           g.font = "bold 13px system-ui";
           g.textAlign = "center";
           g.fillText("NEXT", center.x, center.y - scale * 0.4);
@@ -606,35 +805,36 @@ function createCloudCanvas(target: HTMLElement): CloudView {
       g.beginPath();
       g.ellipse(pos.x, pos.y + 4, size * 1.1, size * 0.35, 0, 0, Math.PI * 2);
       g.fill();
-      g.fillStyle = "#e39b70";
-      g.fillRect(pos.x - size, pos.y - size * 2.8, size * 2, size * 2.4);
-      g.fillStyle = "#f8e1bb";
-      g.fillRect(
-        pos.x - size * 0.8,
-        pos.y - size * 4.1,
-        size * 1.6,
-        size * 1.5,
-      );
-      g.fillStyle = "#477185";
-      g.fillRect(
-        pos.x - size * 0.65,
-        pos.y - size * 3.7,
-        size * 1.3,
-        size * 0.5,
-      );
-      g.fillStyle = "#35485e";
-      g.fillRect(
-        pos.x - size * 0.8,
-        pos.y - size * 0.5,
-        size * 0.6,
-        size * 0.7,
-      );
-      g.fillRect(
-        pos.x + size * 0.2,
-        pos.y - size * 0.5,
-        size * 0.6,
-        size * 0.7,
-      );
+      g.save();
+      g.translate(pos.x, pos.y);
+      g.scale(size, size);
+      const stride =
+        Math.sin(s.time * 16) * Math.min(0.25, Math.hypot(s.vx, s.vz) * 0.04);
+      g.fillStyle = "#35405f";
+      g.fillRect(-0.77, -0.98 - stride, 0.57, 0.95);
+      g.fillRect(0.2, -0.98 + stride, 0.57, 0.95);
+      g.fillStyle = "#f7c497";
+      g.fillRect(-0.81, -0.3 - stride, 0.68, 0.3);
+      g.fillRect(0.14, -0.3 + stride, 0.68, 0.3);
+      g.fillStyle = "#d77759";
+      g.beginPath();
+      g.ellipse(0, -1.8, 0.94, 1.16, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#f6ad7d";
+      g.beginPath();
+      g.ellipse(-0.19, -1.81, 0.68, 0.96, -0.16, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#ffedd2";
+      g.beginPath();
+      g.ellipse(0, -3.11, 0.85, 0.88, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#29455e";
+      g.fillRect(-0.67, -3.34, 1.34, 0.56);
+      g.fillStyle = "#8dd7df";
+      g.fillRect(-0.55, -3.3, 0.88, 0.17);
+      g.fillStyle = "#ffc98d";
+      g.fillRect(-0.42, -1.79, 0.61, 0.14);
+      g.restore();
     },
     dispose() {
       canvas.remove();

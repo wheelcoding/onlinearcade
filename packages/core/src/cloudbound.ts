@@ -86,7 +86,7 @@ export class CloudSimulation {
   private buffer = 0;
   private lastJump = false;
   private lastDash = false;
-  private readonly startAt: number;
+  readonly startAt: number;
   constructor(startAt = 0) {
     this.startAt =
       CLOUD_PLATFORMS[startAt]?.kind === "checkpoint" ? startAt : 0;

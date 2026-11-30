@@ -70,8 +70,9 @@ export function createRaceAudio(): RaceAudio | null {
       unlock: () => {
         void ctx.resume().catch(() => {});
       },
-      setMuted: (muted) =>
-        master.gain.setTargetAtTime(muted ? 0 : 0.24, ctx.currentTime, 0.06),
+      setMuted: (muted) => {
+        master.gain.setTargetAtTime(muted ? 0 : 0.24, ctx.currentTime, 0.06);
+      },
       update: (car, paused) => {
         if (disposed) return;
         const v = Math.abs(car.speed),
