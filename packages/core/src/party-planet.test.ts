@@ -83,3 +83,13 @@ test("practice has one real player; withdrawing removes participation without in
   assert.equal(s.state.complete, true);
   assert.equal(s.state.players[0].active, false);
 });
+
+test("single-round practice starts the selected round and ends after that round", () => {
+  const s = new PlanetSimulation([roster[0]], 17, 1);
+  assert.equal(s.state.round, 1);
+  run(s, 4);
+  assert.ok(s.state.objects.length > 0);
+  run(s, 22);
+  assert.equal(s.state.complete, true);
+  assert.equal(s.state.round, 1);
+});

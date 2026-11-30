@@ -4,6 +4,7 @@ import type Phaser from "phaser";
 import {
   ArcadeSimulation,
   type ArcadeKind,
+  NEON_DISTRICTS,
   type PuzzleDifficulty,
   type GameId,
 } from "@onlinearcade/core";
@@ -31,6 +32,7 @@ export type ArcadeHud = {
   time: number;
   inPlace: number;
   canUndo: boolean;
+  district: string;
 };
 export type EngineProps<Hud = ArcadeHud> = {
   gameId: GameId;
@@ -40,6 +42,7 @@ export type EngineProps<Hud = ArcadeHud> = {
   control: React.RefObject<GameControl | null>;
   muted?: boolean;
   puzzleDifficulty?: PuzzleDifficulty;
+  puzzleSeed?: number;
   onPauseRequest?: () => void;
 };
 export default function PhaserArcade({
@@ -50,6 +53,7 @@ export default function PhaserArcade({
   control,
   muted = false,
   puzzleDifficulty = "normal",
+  puzzleSeed,
   onPauseRequest,
 }: EngineProps) {
   const mount = useRef<HTMLDivElement>(null),
@@ -78,12 +82,14 @@ export default function PhaserArcade({
           dragging = false;
           pointerMode = false;
           tap: { x: number; y: number } | undefined;
-          seed = Date.now();
+          seed = puzzleSeed ?? Date.now();
           actionPulse = 0;
+          dropQueued = false;
           create() {
             this.keys.clear();
             this.canvasJumps.clear();
             this.actionPulse = 0;
+            this.dropQueued = false;
             this.pointerMode = false;
             this.dragging = false;
             this.paused = false;
@@ -118,6 +124,11 @@ export default function PhaserArcade({
                   ["Space", "ArrowUp"].includes(key)
                 )
                   this.sim.queueJump();
+                if (
+                  gameId === "neon-dash" &&
+                  ["ArrowDown", "KeyS"].includes(key)
+                )
+                  this.dropQueued = true;
                 if (
                   gameId === "neon-dash"
                     ? ["ShiftLeft", "ShiftRight", "KeyX"].includes(key)
@@ -202,6 +213,7 @@ export default function PhaserArcade({
               this.canvasJumps.clear();
               this.sim.clearInput();
               this.actionPulse = 0;
+              this.dropQueued = false;
               this.dragging = false;
               this.pointer = null;
             };
@@ -216,7 +228,7 @@ export default function PhaserArcade({
             control.current = {
               key: (key, down) => act(key, down, true),
               restart: () => {
-                this.seed = Date.now();
+                this.seed = puzzleSeed ?? Date.now();
                 this.scene.restart();
               },
               pause: (value) => {
@@ -225,6 +237,7 @@ export default function PhaserArcade({
                 this.canvasJumps.clear();
                 this.sim.clearInput();
                 this.actionPulse = 0;
+                this.dropQueued = false;
                 this.dragging = false;
                 this.tap = undefined;
               },
@@ -254,6 +267,7 @@ export default function PhaserArcade({
                 (value, index) => value === index + 1,
               ).length,
               canUndo: this.sim.history.length > 0,
+              district: NEON_DISTRICTS[this.sim.district],
             });
           }
           update(now: number, delta: number) {
@@ -267,9 +281,10 @@ export default function PhaserArcade({
                 x:
                   Number(this.held("ArrowRight") || this.held("KeyD")) -
                   Number(this.held("ArrowLeft") || this.held("KeyA")),
-                y:
-                  Number(this.held("ArrowDown") || this.held("KeyS")) -
-                  Number(this.held("ArrowUp") || this.held("KeyW")),
+                y: this.dropQueued
+                  ? 1
+                  : Number(this.held("ArrowDown") || this.held("KeyS")) -
+                    Number(this.held("ArrowUp") || this.held("KeyW")),
                 jump:
                   this.canvasJumps.size > 0 ||
                   this.held("Space") ||
@@ -291,6 +306,7 @@ export default function PhaserArcade({
               };
               const steps = this.sim.advance(dt, input);
               if (steps) {
+                this.dropQueued = false;
                 if (!sliding) this.tap = undefined;
                 this.actionPulse = Math.max(0, this.actionPulse - dt);
               }
@@ -331,7 +347,7 @@ export default function PhaserArcade({
       game?.destroy(true);
       audio.dispose();
     };
-  }, [gameId, control, puzzleDifficulty]);
+  }, [gameId, control, puzzleDifficulty, puzzleSeed]);
   return (
     <div
       ref={mount}

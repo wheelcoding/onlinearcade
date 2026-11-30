@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Settings2, X } from "lucide-react";
 
 export function PlayScreen({
@@ -101,6 +107,29 @@ export function PlayOptions({ children }: { children: ReactNode }) {
 
 export type TouchKey = [code: string, label: string, description?: string];
 
+const SOUND_KEY = "oa-game-muted";
+export function useGameSound() {
+  const [muted, setMuted] = useState(false);
+  useEffect(() => {
+    try {
+      setMuted(localStorage.getItem(SOUND_KEY) === "true");
+    } catch {}
+    const sync = (event: StorageEvent) => {
+      if (event.key === SOUND_KEY || event.key === null)
+        setMuted(event.newValue === "true");
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+  const update = (value: boolean) => {
+    setMuted(value);
+    try {
+      localStorage.setItem(SOUND_KEY, String(value));
+    } catch {}
+  };
+  return [muted, update] as const;
+}
+
 /** Track each finger independently. Capture keeps a steering press held off the button. */
 export function PlayTouchControls({
   left,
@@ -114,6 +143,28 @@ export function PlayTouchControls({
   disabled?: boolean;
 }) {
   const pointers = useRef(new Map<number, string>());
+  const keyHandler = useRef(onKey);
+  keyHandler.current = onKey;
+  const releaseAll = useCallback(() => {
+    const keys = new Set(pointers.current.values());
+    pointers.current.clear();
+    for (const code of keys) keyHandler.current(code, false);
+  }, []);
+  useEffect(() => {
+    const hidden = () => {
+      if (document.hidden) releaseAll();
+    };
+    window.addEventListener("blur", releaseAll);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("blur", releaseAll);
+      document.removeEventListener("visibilitychange", hidden);
+      releaseAll();
+    };
+  }, [releaseAll]);
+  useEffect(() => {
+    if (disabled) releaseAll();
+  }, [disabled, releaseAll]);
   const release = (pointerId: number) => {
     const code = pointers.current.get(pointerId);
     if (!code) return;

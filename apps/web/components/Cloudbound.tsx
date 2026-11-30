@@ -12,6 +12,7 @@ import {
   PlayOptions,
   PlayScreen,
   PlayTouchControls,
+  useGameSound,
   isGameInput,
 } from "./PlayScreen";
 import { createCloudView, type CloudView } from "./games/cloudbound-view";
@@ -31,6 +32,7 @@ type Hud = {
 };
 const time = (ms: number) =>
   `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}.${String(Math.floor(ms / 10) % 100).padStart(2, "0")}`;
+const checkpoints = CLOUD_PLATFORMS.filter((p) => p.kind === "checkpoint");
 export default function Cloudbound({
   onClose,
   accountId,
@@ -39,8 +41,9 @@ export default function Cloudbound({
   accountId?: string;
 }) {
   const audio = useRef<ReturnType<typeof createArcadeAudio> | null>(null);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useGameSound();
   const [attempt, setAttempt] = useState(0),
+    [startAt, setStartAt] = useState(0),
     [hud, setHud] = useState<Hud | null>(null),
     [paused, setPaused] = useState(false),
     [error, setError] = useState(""),
@@ -50,7 +53,8 @@ export default function Cloudbound({
     keys = useRef(new Set<string>()),
     touch = useRef(new Set<string>()),
     simRef = useRef<CloudSimulation | null>(null),
-    pauseRef = useRef(false);
+    pauseRef = useRef(false),
+    bestRef = useRef<CloudResult | null>(null);
   const pause = (value: boolean) => {
     pauseRef.current = value;
     setPaused(value);
@@ -65,18 +69,20 @@ export default function Cloudbound({
       audio.current = null;
     };
   }, []);
+  useEffect(() => audio.current?.setMuted(muted), [muted]);
   useEffect(() => {
+    let record: CloudResult | null = null;
     try {
-      setBest(
-        parseCloudResult(
-          JSON.parse(localStorage.getItem(cloudRecordKey(accountId)) || "null"),
-        ),
+      record = parseCloudResult(
+        JSON.parse(localStorage.getItem(cloudRecordKey(accountId)) || "null"),
       );
     } catch {}
+    bestRef.current = record;
+    setBest(record);
   }, [accountId]);
   useEffect(() => {
     if (!mount.current) return;
-    const sim = new CloudSimulation();
+    const sim = new CloudSimulation(startAt);
     simRef.current = sim;
     pauseRef.current = false;
     setPaused(false);
@@ -96,7 +102,13 @@ export default function Cloudbound({
       hudAt = 0,
       reported = false,
       finalHud = false;
-    let previous = { jumps: 0, crystals: 0, checkpoint: 0, falls: 0, dash: 0 };
+    let previous = {
+      jumps: 0,
+      crystals: 0,
+      checkpoint: sim.checkpoint,
+      falls: 0,
+      dash: 0,
+    };
     const held = (...codes: string[]) =>
       codes.some((c) => keys.current.has(c) || touch.current.has(c));
     const input = (): CloudInput => ({
@@ -153,21 +165,22 @@ export default function Cloudbound({
         if (sim.finished && !reported && sim.result) {
           reported = true;
           audio.current?.cue("finish");
-          setBest((previous) => {
-            const next =
-              !previous || sim.result!.elapsedMs < previous.elapsedMs
-                ? sim.result!
-                : previous;
+          if (
+            !startAt &&
+            (!bestRef.current ||
+              sim.result.elapsedMs < bestRef.current.elapsedMs)
+          ) {
+            bestRef.current = sim.result;
+            setBest(sim.result);
             try {
               localStorage.setItem(
                 cloudRecordKey(accountId),
-                JSON.stringify(next),
+                JSON.stringify(sim.result),
               );
             } catch {
               setRecordNotice("This browser could not save your best time.");
             }
-            return next;
-          });
+          }
         }
       }
       if ((now - hudAt > 70 || sim.finished) && !finalHud) {
@@ -208,7 +221,7 @@ export default function Cloudbound({
       window.removeEventListener("blur", blur);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [attempt, accountId]);
+  }, [attempt, accountId, startAt]);
   const restart = () => {
     setRecordNotice("");
     pause(false);
@@ -242,6 +255,28 @@ export default function Cloudbound({
               Gold islands save your checkpoint. Falling or pressing R sends you
               back with a three-second penalty.
             </p>
+            <label>
+              Start from
+              <select
+                value={startAt}
+                onChange={(event) => {
+                  setStartAt(Number(event.target.value));
+                  setRecordNotice("");
+                  event.currentTarget
+                    .closest("details")
+                    ?.removeAttribute("open");
+                  mount.current?.parentElement?.focus({ preventScroll: true });
+                }}
+              >
+                {checkpoints.map((platform, index) => (
+                  <option key={platform.id} value={platform.id}>
+                    {index
+                      ? `Practice · ${CLOUD_CHAPTERS[index]}`
+                      : "Full climb"}
+                  </option>
+                ))}
+              </select>
+            </label>
             {best && (
               <p>
                 Best climb {time(best.elapsedMs)} · {best.crystals}/31 crystals
@@ -258,7 +293,6 @@ export default function Cloudbound({
               aria-pressed={muted}
               onClick={() => {
                 audio.current?.unlock();
-                audio.current?.setMuted(!muted);
                 setMuted(!muted);
               }}
             >
@@ -279,16 +313,22 @@ export default function Cloudbound({
         <span className="hud-extra">
           <small>Region</small>
           <strong>
-            {CLOUD_CHAPTERS[Math.min(2, Math.floor((hud?.reached ?? 0) / 10))]}
+            {
+              CLOUD_CHAPTERS[
+                Math.min(2, Math.floor((hud?.reached ?? startAt) / 10))
+              ]
+            }
           </strong>
         </span>
         <span>
-          <small>Time</small>
+          <small>{startAt ? "Practice time" : "Time"}</small>
           <strong>{time(timeMs)}</strong>
         </span>
         <span>
           <small>Crystals</small>
-          <strong>✦ {hud?.crystals ?? 0}/31</strong>
+          <strong>
+            ✦ {hud?.crystals ?? 0}/{CLOUD_PLATFORMS.length - startAt}
+          </strong>
         </span>
       </div>
       <div
@@ -361,7 +401,9 @@ export default function Cloudbound({
                 {time(hud.result.elapsedMs)}
               </strong>
               <p>
-                {"★".repeat(hud.result.medal)} · {hud.crystals}/31 crystals ·{" "}
+                {startAt ? "Checkpoint practice" : "★".repeat(hud.result.medal)}
+                {" · "}
+                {hud.crystals}/{CLOUD_PLATFORMS.length - startAt} crystals ·{" "}
                 {hud.falls} recoveries
               </p>
               {recordNotice && <p role="status">{recordNotice}</p>}

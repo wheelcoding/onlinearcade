@@ -15,6 +15,15 @@ import {
   type GameDefinition,
 } from "../lib/catalog";
 import { BrowserProgressRepository } from "../lib/progress";
+import {
+  LIBRARY_KEY,
+  emptyLibrary,
+  parseLibrary,
+  rememberGame,
+  toggleFavorite,
+  type LibraryGame,
+  type LibraryPreferences,
+} from "../lib/library";
 import GameArtwork from "../components/GameArtwork";
 import AccountProvider, { useAccount } from "./account/AccountProvider";
 import AccountDialog from "../components/account/AccountDialog";
@@ -36,6 +45,8 @@ import {
   Puzzle,
   Joystick,
   Play,
+  History,
+  ChevronRight,
 } from "lucide-react";
 function LoadingGame() {
   return (
@@ -72,9 +83,30 @@ const partyGames = {
 } as const;
 const isPartyGame = (id: GameDefinition["id"]): id is keyof typeof partyGames =>
   id in partyGames;
+const featured = [
+  {
+    id: "boostball",
+    image: "boostball-stadium.webp",
+    detail: "Car soccer",
+    icon: Gamepad2,
+  },
+  {
+    id: "sunset-circuit",
+    image: "sunset-circuit.webp",
+    detail: "Kart racing",
+    icon: Flag,
+  },
+  {
+    id: "cloudbound",
+    image: "cloudbound.webp",
+    detail: "Sky parkour",
+    icon: Footprints,
+  },
+] as const;
 
 const categories = [
   ["All games", Gamepad2],
+  ["Favorites", Heart],
   ["Racing", Flag],
   ["Shooters", Crosshair],
   ["Parkour", Footprints],
@@ -84,6 +116,10 @@ const categories = [
 ] as const;
 function ArcadeContent() {
   const cloud = useAccount();
+  const [library, setLibrary] = useState(emptyLibrary);
+  const [feature, setFeature] = useState(0);
+  const spotlight = featured[feature];
+  const spotlightGame = gameById(spotlight.id);
   const [onlineRace, setOnlineRace] = useState<OnlineRaceLink | null>(null);
   const [boardMode, setBoardMode] = useState<"local" | "community">(
     "community",
@@ -101,11 +137,37 @@ function ArcadeContent() {
       setProgress(new BrowserProgressRepository(localStorage).load());
       setGuestName(localStorage.getItem("oa-name") || "Player");
     } catch {}
+    try {
+      setLibrary(parseLibrary(localStorage.getItem(LIBRARY_KEY)));
+    } catch {}
+    const sync = (event: StorageEvent) => {
+      if (event.key === LIBRARY_KEY || event.key === null)
+        setLibrary(parseLibrary(event.newValue));
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
   }, []);
   useEffect(() => {
     if (cloud.recovering) setProfile(true);
   }, [cloud.recovering]);
   const name = cloud.account?.displayName || guestName;
+  function changeLibrary(
+    update: (current: LibraryPreferences) => LibraryPreferences,
+  ) {
+    let current = library;
+    try {
+      current = parseLibrary(localStorage.getItem(LIBRARY_KEY));
+    } catch {}
+    const next = update(current);
+    setLibrary(next);
+    try {
+      localStorage.setItem(LIBRARY_KEY, JSON.stringify(next));
+    } catch {}
+  }
+  function play(id: LibraryGame) {
+    changeLibrary((current) => rememberGame(current, id));
+    setPlaying(id);
+  }
   const records =
     (cloud.user ? cloud.progress : progress).games[boardGame] || emptyStats();
   function saveScore(gameId: GameId, score: number) {
@@ -134,7 +196,10 @@ function ArcadeContent() {
   const search = query.trim().toLowerCase();
   const filtered = games.filter(
     (game) =>
-      (category === "All games" || game.category === category) &&
+      (category === "All games" ||
+        (category === "Favorites"
+          ? library.favorites.includes(game.id)
+          : game.category === category)) &&
       `${game.title} ${game.category} ${game.desc}`
         .toLowerCase()
         .includes(search),
@@ -190,10 +255,15 @@ function ArcadeContent() {
         </button>
       </header>
       <main id="home" className="arcade-home">
-        <section className="arcade-hero" aria-labelledby="arcade-title">
+        <section
+          className="arcade-hero"
+          data-feature={spotlight.id}
+          aria-labelledby="arcade-title"
+        >
           <img
             className="arcade-hero-art"
-            src={`${basePath}/art/boostball-stadium.webp`}
+            key={spotlight.id}
+            src={`${basePath}/art/${spotlight.image}`}
             alt=""
             width={1536}
             height={1024}
@@ -205,29 +275,62 @@ function ArcadeContent() {
             </h1>
             <p>Your arcade. Your friends. Your games.</p>
             <div className="hero-actions">
-              <button
-                className="primary"
-                onClick={() => setPlaying("boostball")}
-              >
-                <Play size={18} fill="currentColor" aria-hidden="true" /> Play
-                Boostball
+              <button className="primary" onClick={() => play(spotlight.id)}>
+                <Play size={18} fill="currentColor" aria-hidden="true" />
+                {`Play ${spotlightGame.title}`}
               </button>
               <a className="secondary" href="#games">
                 Browse games
               </a>
             </div>
           </div>
-          <div className="arcade-hero-caption">
-            <span className="arcade-feature-mark" aria-hidden="true">
-              <Gamepad2 size={18} />
-            </span>
-            <span>
-              <strong>Boostball</strong>
-              <small>3D car soccer · 2–8 online</small>
-            </span>
+          <div
+            className="arcade-feature-list"
+            role="group"
+            aria-label="Featured games"
+          >
+            {featured.map(({ id, detail, icon: Icon }, index) => (
+              <button
+                key={id}
+                aria-pressed={feature === index}
+                onClick={() => setFeature(index)}
+              >
+                <span className="arcade-feature-mark" aria-hidden="true">
+                  <Icon size={17} />
+                </span>
+                <span>
+                  <strong>{gameById(id).title}</strong>
+                  <small>{detail}</small>
+                </span>
+              </button>
+            ))}
           </div>
         </section>
         <section id="games" className="library arcade-library">
+          {library.recent.length > 0 && (
+            <div
+              className="arcade-recents"
+              role="group"
+              aria-label="Recently played"
+            >
+              <div className="arcade-recent-heading">
+                <History size={17} aria-hidden="true" />
+                <h2>Recently played</h2>
+              </div>
+              <div className="arcade-recent-games">
+                {library.recent.map((id) => (
+                  <button
+                    key={id}
+                    onClick={() => play(id)}
+                    aria-label={`Play ${gameById(id).title} again`}
+                  >
+                    {gameById(id).title}
+                    <ChevronRight size={15} aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="section-heading arcade-library-heading">
             <div>
               <h2>Game library</h2>
@@ -263,6 +366,7 @@ function ArcadeContent() {
           </div>
           <div className="game-grid arcade-grid">
             {filtered.map((game) => {
+              const favorite = library.favorites.includes(game.id);
               const stats = rankedGames.some((ranked) => ranked.id === game.id)
                 ? personal[game.id as GameId]
                 : null;
@@ -271,6 +375,29 @@ function ArcadeContent() {
                   <div className={`thumbnail ${game.art}`}>
                     <GameArtwork game={game} />
                     <span className="game-type">{game.type}</span>
+                    {game.playable && (
+                      <button
+                        className="arcade-favorite"
+                        aria-label={`Favorite ${game.title}`}
+                        aria-pressed={favorite}
+                        title={
+                          favorite
+                            ? "Remove from favorites"
+                            : "Add to favorites"
+                        }
+                        onClick={() =>
+                          changeLibrary((current) =>
+                            toggleFavorite(current, game.id),
+                          )
+                        }
+                      >
+                        <Heart
+                          size={19}
+                          fill={favorite ? "currentColor" : "none"}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    )}
                   </div>
                   <div className="game-info">
                     <div className="arcade-card-heading">
@@ -287,7 +414,7 @@ function ArcadeContent() {
                       {game.playable ? (
                         <button
                           className="arcade-card-play"
-                          onClick={() => setPlaying(game.id)}
+                          onClick={() => play(game.id)}
                           aria-label={`Play ${game.title}`}
                         >
                           <Play
@@ -320,7 +447,11 @@ function ArcadeContent() {
           {!filtered.length && (
             <div className="empty arcade-empty">
               <Search size={22} aria-hidden="true" />
-              <strong>No games found</strong>
+              <strong>
+                {category === "Favorites" && !query && !library.favorites.length
+                  ? "Tap a heart to save a favorite"
+                  : "No games found"}
+              </strong>
               <button
                 className="secondary"
                 onClick={() => {
@@ -424,11 +555,22 @@ function ArcadeContent() {
           signedIn={!!cloud.user}
           onStart={(race) => {
             if (race) {
+              const id =
+                race.session.game === "kart-circuit"
+                  ? "sunset-circuit"
+                  : race.session.game;
+              if (
+                id === "sunset-circuit" ||
+                id === "boostball" ||
+                id === "party-planet"
+              ) {
+                changeLibrary((current) => rememberGame(current, id));
+              }
               setPlaying(null);
               setOnlineRace(race);
             } else {
               setOnlineRace(null);
-              setPlaying("neon-dash");
+              play("neon-dash");
             }
           }}
         />
@@ -536,7 +678,7 @@ function ArcadeContent() {
                         first record.
                       </small>
                     </div>
-                    <button onClick={() => setPlaying(boardGame)}>
+                    <button onClick={() => play(boardGame)}>
                       Play {gameById(boardGame).title}
                     </button>
                   </div>

@@ -23,6 +23,7 @@ import {
   PlayOptions,
   PlayScreen,
   PlayTouchControls,
+  useGameSound,
   driveKeys,
   raceKeys,
 } from "./PlayScreen";
@@ -55,6 +56,7 @@ const initialHud: RaceHud = {
   position: 1,
   driftCharge: 0,
   drifting: false,
+  drafting: false,
   turbo: false,
   gear: "N",
   wrongWay: false,
@@ -91,7 +93,7 @@ export default function RacingPlayer({
   const [difficulty, setDifficulty] = useState<RaceDifficulty>("rookie");
   const [career, setCareer] = useState(emptyCareer);
   const [line, setLine] = useState(true);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useGameSound();
   const [audio, setAudio] = useState<RaceAudio | null>(null);
   useEffect(() => {
     try {
@@ -110,6 +112,7 @@ export default function RacingPlayer({
     setAudio(sound);
     return () => sound?.dispose();
   }, []);
+  useEffect(() => audio?.setMuted(muted), [audio, muted]);
   function storeCareer(next: typeof career) {
     setCareer(next);
     try {
@@ -211,6 +214,12 @@ export default function RacingPlayer({
                 WASD or arrows to drive. Shift boosts. Hold Space to drift and
                 release for turbo. P pauses.
               </p>
+              {mode === "grand-prix" && (
+                <p>
+                  Follow close behind a rival on a straight to draft and gain
+                  speed.
+                </p>
+              )}
               <button onClick={() => setRacing(false)}>
                 Choose track and mode
               </button>
@@ -233,7 +242,6 @@ export default function RacingPlayer({
                 aria-pressed={muted}
                 onClick={() => {
                   audio?.unlock();
-                  audio?.setMuted(!muted);
                   setMuted(!muted);
                 }}
               >
@@ -511,7 +519,12 @@ export default function RacingPlayer({
             <div className="race-feedback" role="status">
               {race.wrongWay
                 ? "WRONG WAY · TURN AROUND"
-                : race.cue || (race.brakeHint ? "BRAKE BEFORE THE CORNER" : "")}
+                : race.cue ||
+                  (race.brakeHint
+                    ? "BRAKE BEFORE THE CORNER"
+                    : race.drafting
+                      ? "DRAFTING · LESS DRAG"
+                      : "")}
             </div>
             <div className="race-minimap">
               <TrackMap

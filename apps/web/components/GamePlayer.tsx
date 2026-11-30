@@ -3,13 +3,18 @@
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Pause, Play } from "lucide-react";
-import type { PuzzleDifficulty, GameId } from "@onlinearcade/core";
+import {
+  dailyPuzzleSeed,
+  type PuzzleDifficulty,
+  type GameId,
+} from "@onlinearcade/core";
 import type { ArcadeHud, GameControl } from "./games/PhaserArcade";
 import { gameById } from "../lib/catalog";
 import {
   PlayOptions,
   PlayScreen,
   PlayTouchControls,
+  useGameSound,
   type TouchKey,
 } from "./PlayScreen";
 
@@ -43,8 +48,11 @@ function ArcadePlayer({ gameId, onClose, onScore }: Props) {
   const [hud, setHud] = useState<ArcadeHud | null>(null);
   const [error, setError] = useState("");
   const [paused, setPaused] = useState(false);
-  const [muted, setMuted] = useState(false);
-  const [difficulty, setDifficulty] = useState<PuzzleDifficulty>("normal");
+  const [muted, setMuted] = useGameSound();
+  const [difficulty, setDifficulty] = useState<PuzzleDifficulty | "daily">(
+    "normal",
+  );
+  const [dailySeed, setDailySeed] = useState<number>();
   const [engine, setEngine] = useState(0);
 
   function pause(value: boolean) {
@@ -81,9 +89,10 @@ function ArcadePlayer({ gameId, onClose, onScore }: Props) {
   }, []);
 
   const ready = !!hud && !error;
+  const daily = puzzle && difficulty === "daily";
   const clock = Math.floor(hud?.time ?? 0);
   const status = puzzle
-    ? `${hud?.moves ?? 0} moves`
+    ? `${daily ? "Daily · " : ""}${hud?.moves ?? 0} moves`
     : gameId === "neon-dash"
       ? `${Math.floor((hud?.distance ?? 0) / 10)} m`
       : gameId === "starfall"
@@ -92,6 +101,7 @@ function ArcadePlayer({ gameId, onClose, onScore }: Props) {
   const actionKeys: readonly TouchKey[] =
     gameId === "neon-dash"
       ? [
+          ["ArrowDown", "Drop", "Quick drop"],
           ["ShiftLeft", "Phase dash"],
           ["Space", "Jump"],
         ]
@@ -123,11 +133,15 @@ function ArcadePlayer({ gameId, onClose, onScore }: Props) {
             <p>{game.objective}</p>
             {puzzle && (
               <label>
-                Puzzle difficulty
+                Puzzle mode
                 <select
                   value={difficulty}
                   onChange={(event) => {
-                    setDifficulty(event.target.value as PuzzleDifficulty);
+                    const next = event.target.value as
+                      | PuzzleDifficulty
+                      | "daily";
+                    setDifficulty(next);
+                    if (next === "daily") setDailySeed(dailyPuzzleSeed());
                     setHud(null);
                     setPaused(false);
                     setError("");
@@ -136,16 +150,19 @@ function ArcadePlayer({ gameId, onClose, onScore }: Props) {
                   <option value="easy">Easy</option>
                   <option value="normal">Normal</option>
                   <option value="hard">Hard</option>
+                  <option value="daily">Daily puzzle</option>
                 </select>
               </label>
             )}
+            {daily && <p>Everyone gets the same board each UTC day.</p>}
             <button onClick={restart}>
-              {puzzle ? "New puzzle" : "Restart run"}
+              {daily
+                ? "Retry daily puzzle"
+                : puzzle
+                  ? "New puzzle"
+                  : "Restart run"}
             </button>
-            <button
-              aria-pressed={muted}
-              onClick={() => setMuted((value) => !value)}
-            >
+            <button aria-pressed={muted} onClick={() => setMuted(!muted)}>
               {muted ? "Turn sound on" : "Mute sound"}
             </button>
           </PlayOptions>
@@ -156,10 +173,13 @@ function ArcadePlayer({ gameId, onClose, onScore }: Props) {
         <PhaserArcade
           key={engine}
           muted={muted}
-          puzzleDifficulty={difficulty}
+          puzzleDifficulty={difficulty === "daily" ? "normal" : difficulty}
+          puzzleSeed={daily ? dailySeed : undefined}
           onPauseRequest={() => pause(!paused)}
           gameId={gameId}
-          onScore={onScore}
+          onScore={(score) => {
+            if (!daily) onScore(score);
+          }}
           onHud={setHud}
           onError={setError}
           control={control}
@@ -178,6 +198,9 @@ function ArcadePlayer({ gameId, onClose, onScore }: Props) {
           ) : (
             <>
               <strong>{hud.score.toLocaleString()}</strong>
+              {gameId === "neon-dash" && (
+                <span className="hud-extra">{hud.district}</span>
+              )}
               <span className="play-lives" aria-label={`${hud.lives} left`}>
                 {"◆".repeat(Math.max(0, hud.lives))}
                 {"◇".repeat(Math.max(0, 3 - hud.lives))}
@@ -228,7 +251,7 @@ function ArcadePlayer({ gameId, onClose, onScore }: Props) {
           >
             Hint <span>−600</span>
           </button>
-          <button onClick={restart}>New puzzle</button>
+          <button onClick={restart}>{daily ? "Retry" : "New puzzle"}</button>
         </div>
       ) : (
         <PlayTouchControls

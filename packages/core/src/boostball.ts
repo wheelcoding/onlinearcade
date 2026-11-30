@@ -56,6 +56,7 @@ export type BallState = {
   lastGoal?: BallImpact & { team: number; scorer?: string };
 };
 const CAR_MAX_SPEED = 550;
+export type BoostballDrill = "kickoff" | "aerial" | "save";
 export const BALL_IDLE: BallInput = {
   throttle: 0,
   steer: 0,
@@ -73,6 +74,7 @@ export class BoostballSimulation {
     roster: { id: string; name: string }[],
     private readonly freePlay = false,
     arenaId: BoostballArenaId = "expanded",
+    private readonly drill: BoostballDrill = "kickoff",
   ) {
     this.arena = getBoostballArena(arenaId);
     const { centerX, centerY, pads } = this.arena;
@@ -80,7 +82,7 @@ export class BoostballSimulation {
       arena: arenaId,
       tick: 0,
       time: 180,
-      countdown: freePlay ? 0 : 3,
+      countdown: freePlay ? (drill === "kickoff" ? 0 : 2) : 3,
       complete: false,
       score: [0, 0],
       cars: roster.slice(0, 8).map((p, i) => ({
@@ -139,6 +141,18 @@ export class BoostballSimulation {
       c.boosting = c.drifting = false;
       c.dodgeSide = 0;
     });
+    const car = this.state.cars[0];
+    if (!this.freePlay || !car || this.state.cars.length !== 1) return;
+    if (this.drill === "aerial") {
+      car.x = centerX - 145;
+      Object.assign(this.state.ball, { x: centerX + 24, height: 107, vz: 162 });
+    } else if (this.drill === "save") {
+      const { left } = this.arena.field;
+      car.x = left + 58;
+      car.y = centerY + 100;
+      car.angle = Math.atan2(-1, 0.58);
+      Object.assign(this.state.ball, { x: left + 318, vx: -330 });
+    }
   }
   exit(id: string) {
     const c = this.state.cars.find((c) => c.id === id);

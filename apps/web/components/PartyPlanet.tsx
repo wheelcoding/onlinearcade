@@ -3,17 +3,21 @@ import { useEffect, useRef, useState } from "react";
 import {
   PlanetSimulation,
   PLANET_ROUNDS,
+  PLANET_ROUND_SECONDS,
   PLANET_COLORS,
   planetTile,
   type PlanetState,
   type PlanetInput,
+  type PlanetRound,
 } from "@onlinearcade/core";
+import { Pause, Play } from "lucide-react";
 import type { OnlineRaceLink } from "../lib/use-party";
 import type Phaser from "phaser";
 import {
   PlayOptions,
   PlayScreen,
   PlayTouchControls,
+  useGameSound,
   isGameInput,
 } from "./PlayScreen";
 import { createArcadeAudio } from "../lib/arcade-audio";
@@ -28,14 +32,26 @@ export default function PartyPlanet({
   onFriends: () => void;
 }) {
   const [attempt, setAttempt] = useState(0),
+    [practiceRound, setPracticeRound] = useState<PlanetRound | undefined>(),
+    [paused, setPaused] = useState(false),
     [hud, setHud] = useState<PlanetState | null>(null),
     [notice, setNotice] = useState("Loading the planet…"),
-    [error, setError] = useState(""),
-    [muted, setMuted] = useState(false);
+    [error, setError] = useState("");
+  const [muted, setMuted] = useGameSound();
   const mount = useRef<HTMLDivElement>(null),
     keyboard = useRef(new Set<string>()),
     touch = useRef(new Set<string>()),
-    audio = useRef<ReturnType<typeof createArcadeAudio> | null>(null);
+    audio = useRef<ReturnType<typeof createArcadeAudio> | null>(null),
+    pauseRef = useRef(false);
+  const clearInput = () => {
+    keyboard.current.clear();
+    touch.current.clear();
+  };
+  const pause = (value: boolean) => {
+    pauseRef.current = value;
+    setPaused(value);
+    clearInput();
+  };
   const exit = () => {
     if (link) link.socket.emit("planet:exit", link.session.id);
     onClose();
@@ -50,6 +66,7 @@ export default function PartyPlanet({
   useEffect(() => audio.current?.setMuted(muted), [muted]);
   useEffect(() => {
     if (!mount.current) return;
+    pause(false);
     setHud(null);
     setNotice(link ? "Connecting to the match…" : "Loading Party Planet…");
     setError("");
@@ -63,7 +80,10 @@ export default function PartyPlanet({
         color: p.color,
       })) ?? [{ id: "practice", name: "You", color: PLANET_COLORS[0] }];
     const mine = link?.memberId ?? "practice",
-      sim = link ? null : new PlanetSimulation(roster, attempt + 51);
+      sim = link
+        ? null
+        : new PlanetSimulation(roster, attempt + 51, practiceRound),
+      soloInputs = new Map<string, PlanetInput>();
     let latest: PlanetState | null = sim?.state ?? null,
       lastPacket = performance.now(),
       seq = Date.now(),
@@ -101,6 +121,11 @@ export default function PartyPlanet({
     };
     const keydown = (e: KeyboardEvent) => {
       if (!isGameInput(e)) return;
+      if (e.code === "KeyP" && !e.repeat && sim && !sim.state.complete) {
+        pause(!pauseRef.current);
+        return;
+      }
+      if (pauseRef.current) return;
       if (!e.repeat) audio.current?.unlock();
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code))
         e.preventDefault();
@@ -108,12 +133,16 @@ export default function PartyPlanet({
     };
     const keyup = (e: KeyboardEvent) => keyboard.current.delete(e.code),
       blur = () => {
-        keyboard.current.clear();
-        touch.current.clear();
+        if (sim && !sim.state.complete) pause(true);
+        else clearInput();
+      },
+      hidden = () => {
+        if (document.hidden) blur();
       };
     window.addEventListener("keydown", keydown);
     window.addEventListener("keyup", keyup);
     window.addEventListener("blur", blur);
+    document.addEventListener("visibilitychange", hidden);
     link?.socket.on("planet:state", state);
     link?.socket.on("connect", sync);
     link?.socket.on("disconnect", disconnected);
@@ -156,8 +185,9 @@ export default function PartyPlanet({
             if (!link) setNotice("Solo practice");
           }
           update(now: number, delta: number) {
-            if (sim) {
-              sim.advance(delta / 1000, new Map([[mine, input()]]));
+            if (sim && !pauseRef.current) {
+              soloInputs.set(mine, input());
+              sim.advance(delta / 1000, soloInputs);
               latest = sim.state;
             }
             const s = latest;
@@ -386,6 +416,7 @@ export default function PartyPlanet({
       window.removeEventListener("keydown", keydown);
       window.removeEventListener("keyup", keyup);
       window.removeEventListener("blur", blur);
+      document.removeEventListener("visibilitychange", hidden);
       keyboard.current.clear();
       touch.current.clear();
       link?.socket.off("planet:state", state);
@@ -393,15 +424,18 @@ export default function PartyPlanet({
       link?.socket.off("disconnect", disconnected);
       link?.socket.off("party:removed", removed);
     };
-  }, [link, attempt]);
+  }, [link, attempt, practiceRound]);
   const scores = [...(hud?.players ?? [])].sort((a, b) => b.score - a.score);
   const players = scores.filter((player) => player.active);
   const winner = players
     .filter((player) => player.score === players[0]?.score)
     .map((player) => player.name)
     .join(" & ");
-  const round = PLANET_ROUNDS[hud?.round ?? 0];
-  const seconds = Math.max(0, Math.ceil(20 - (hud?.time ?? 0)));
+  const round = PLANET_ROUNDS[hud?.round ?? practiceRound ?? 0];
+  const seconds = Math.max(
+    0,
+    Math.ceil(PLANET_ROUND_SECONDS - (hud?.time ?? 0)),
+  );
   const restart = () => setAttempt((value) => value + 1);
   return (
     <PlayScreen
@@ -410,32 +444,71 @@ export default function PartyPlanet({
       onExit={exit}
       exitLabel={link ? "Return to party" : undefined}
       tools={
-        <PlayOptions>
-          <p>
-            <strong>
-              Party Planet {link ? "· Live party" : "· Solo practice"}
-            </strong>
-          </p>
-          <p>Move with WASD, arrows, or the touch pad. {round.rule}</p>
-          {link && (
-            <p>{notice} The round keeps running while this menu is open.</p>
-          )}
+        <>
           {!link && (
-            <>
-              <button onClick={restart}>Restart practice</button>
-              <button onClick={onFriends}>Play with friends</button>
-            </>
+            <button
+              className="play-icon"
+              aria-label={paused ? "Resume practice" : "Pause practice"}
+              disabled={!hud || hud.complete || !!error}
+              onClick={() => pause(!paused)}
+            >
+              {paused ? <Play size={18} /> : <Pause size={18} />}
+            </button>
           )}
-          <button
-            aria-pressed={muted}
-            onClick={() => {
-              audio.current?.unlock();
-              setMuted(!muted);
-            }}
-          >
-            {muted ? "Turn sound on" : "Mute sound"}
-          </button>
-        </PlayOptions>
+          <PlayOptions>
+            <p>
+              <strong>
+                Party Planet {link ? "· Live party" : "· Solo practice"}
+              </strong>
+            </p>
+            <p>Move with WASD, arrows, or the touch pad. {round.rule}</p>
+            {link && (
+              <p>{notice} The round keeps running while this menu is open.</p>
+            )}
+            {!link && (
+              <>
+                <label>
+                  Practice rounds
+                  <select
+                    value={practiceRound ?? "all"}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setPracticeRound(
+                        value === "all"
+                          ? undefined
+                          : (Number(value) as PlanetRound),
+                      );
+                      event.currentTarget
+                        .closest("details")
+                        ?.removeAttribute("open");
+                      mount.current?.parentElement?.focus({
+                        preventScroll: true,
+                      });
+                    }}
+                  >
+                    <option value="all">All three rounds</option>
+                    {PLANET_ROUNDS.map(({ name }, index) => (
+                      <option value={index} key={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button onClick={restart}>Restart practice</button>
+                <button onClick={onFriends}>Play with friends</button>
+              </>
+            )}
+            <button
+              aria-pressed={muted}
+              onClick={() => {
+                audio.current?.unlock();
+                setMuted(!muted);
+              }}
+            >
+              {muted ? "Turn sound on" : "Mute sound"}
+            </button>
+          </PlayOptions>
+        </>
       }
     >
       <div tabIndex={-1} className="play-field">
@@ -447,14 +520,18 @@ export default function PartyPlanet({
       </div>
       {hud && (
         <div className="play-hud">
-          <span className="hud-extra">Round {hud.round + 1}/3</span>
+          <span className="hud-extra">
+            {practiceRound === undefined
+              ? `Round ${hud.round + 1}/3`
+              : "Single-round practice"}
+          </span>
           <strong>{round.name}</strong>
           <span>
             {hud.countdown > 0 ? `${Math.ceil(hud.countdown)}…` : `${seconds}s`}
           </span>
         </div>
       )}
-      {hud && !hud.complete && (
+      {hud && !hud.complete && !paused && (
         <p className="play-message" role="status">
           {link && notice !== "Connected · live party match"
             ? notice
@@ -480,7 +557,7 @@ export default function PartyPlanet({
           ["KeyS", "↓", "Move down"],
           ["KeyD", "→", "Move right"],
         ]}
-        disabled={!hud || hud.complete || !!error}
+        disabled={!hud || hud.complete || !!error || paused}
         onKey={(code, down) => {
           if (down) {
             audio.current?.unlock();
@@ -488,7 +565,7 @@ export default function PartyPlanet({
           } else touch.current.delete(code);
         }}
       />
-      {(!hud || hud.complete || error) && (
+      {(!hud || hud.complete || error || paused) && (
         <div className="play-center" role={error ? "alert" : undefined}>
           <h2>
             {error
@@ -497,7 +574,9 @@ export default function PartyPlanet({
                 ? link
                   ? "Party results"
                   : "Practice complete"
-                : notice}
+                : paused
+                  ? "Paused"
+                  : notice}
           </h2>
           {error && <p>{error}</p>}
           {hud?.complete && (
@@ -507,7 +586,7 @@ export default function PartyPlanet({
                   ? winner
                     ? `${winner} · top score`
                     : "Everyone left the match"
-                  : `${scores[0]?.score ?? 0} points`}
+                  : `${practiceRound === undefined ? "" : round.name + " · "}${scores[0]?.score ?? 0} points`}
               </p>
               {link && (
                 <ol className="planet-scores">
@@ -520,6 +599,11 @@ export default function PartyPlanet({
                 </ol>
               )}
             </>
+          )}
+          {paused && hud && !hud.complete && !error && (
+            <button className="primary" onClick={() => pause(false)}>
+              Resume practice
+            </button>
           )}
           {(hud?.complete || error) && (
             <button className="primary" onClick={link ? exit : restart}>

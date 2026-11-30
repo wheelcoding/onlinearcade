@@ -5,6 +5,15 @@ export type ArcadeKind =
   | "prism-break"
   | "tile-shift";
 export type PuzzleDifficulty = "easy" | "normal" | "hard";
+export const NEON_DISTRICTS = [
+  "Market District",
+  "Glass Skyway",
+  "Ember Docks",
+  "Midnight Loop",
+] as const;
+export function dailyPuzzleSeed(now = Date.now()) {
+  return Math.imul(Math.floor(now / 86400000), 1664525) >>> 0;
+}
 export type ArcadeInput = {
   x: number;
   y: number;
@@ -24,6 +33,7 @@ export type ArcadeEvent = {
     | "hit"
     | "pickup"
     | "jump"
+    | "land"
     | "shot"
     | "clear"
     | "move"
@@ -45,6 +55,7 @@ export type Foe = {
   kind: "scout" | "weaver" | "gunner" | "boss";
   age: number;
   fire: number;
+  volleys?: number;
 };
 export type Shot = {
   x: number;
@@ -52,7 +63,34 @@ export type Shot = {
   vx: number;
   vy: number;
   enemy: boolean;
+  grazed?: boolean;
 };
+
+export function starfallVolley(
+  foe: Foe,
+  target: { x: number; y: number },
+): Shot[] {
+  const y = foe.y + 20;
+  if (foe.kind === "boss" && (foe.volleys ?? 0) % 2 === 1) {
+    return [-72, -36, 0, 36, 72].map((offset) => ({
+      x: foe.x + offset,
+      y,
+      vx: 0,
+      vy: 218,
+      enemy: true,
+    }));
+  }
+  const angle = Math.atan2(target.y - y, target.x - foe.x);
+  return (foe.kind === "boss" ? [-0.48, -0.24, 0, 0.24, 0.48] : [0]).map(
+    (offset) => ({
+      x: foe.x,
+      y,
+      vx: Math.cos(angle + offset) * 175,
+      vy: Math.sin(angle + offset) * 175,
+      enemy: true,
+    }),
+  );
+}
 export type Drop = {
   x: number;
   y: number;
@@ -125,6 +163,7 @@ export class ArcadeSimulation {
   comboTime = 0;
   collected = 0;
   distance = 0;
+  district = 0;
   speed = 300;
   obstacles: {
     x: number;
@@ -298,6 +337,11 @@ export class ArcadeSimulation {
     const p = this.player;
     this.speed = Math.min(530, 300 + this.time * 2.2);
     this.distance += this.speed * dt;
+    const district = Math.floor(this.distance / 4600) % NEON_DISTRICTS.length;
+    if (district !== this.district) {
+      this.district = district;
+      this.say(NEON_DISTRICTS[district]);
+    }
     const target = Math.max(-1, Math.min(1, input.x)) * 280;
     p.vx += (target - p.vx) * (1 - Math.exp(-dt * 16));
     p.x = Math.max(45, Math.min(790, p.x + p.vx * dt));
@@ -330,9 +374,12 @@ export class ArcadeSimulation {
       this.emit("boost", p.x, p.y, 0xc4a6fc);
       this.say("PHASE DASH");
     }
+    if (input.y > 0.5 && !this.grounded && this.dash <= 0)
+      p.vy = Math.max(p.vy, 720);
     p.vy += 1450 * dt;
     p.y += p.vy * dt;
     if (p.y >= 419) {
+      if (!this.grounded && p.vy > 660) this.emit("land", p.x, 437, 0xa4e9d7);
       p.y = 419;
       p.vy = 0;
       this.grounded = true;
@@ -540,16 +587,9 @@ export class ArcadeSimulation {
         foe.fire <= 0 &&
         foe.y > 20
       ) {
-        foe.fire = foe.kind === "boss" ? 0.9 : 1.7;
-        const a = Math.atan2(p.y - foe.y, p.x - foe.x);
-        for (const offset of foe.kind === "boss" ? [-0.34, 0, 0.34] : [0])
-          this.shots.push({
-            x: foe.x,
-            y: foe.y + 20,
-            vx: Math.cos(a + offset) * 175,
-            vy: Math.sin(a + offset) * 175,
-            enemy: true,
-          });
+        this.shots.push(...starfallVolley(foe, p));
+        foe.fire = foe.kind === "boss" ? 1.34 : 1.7;
+        if (foe.kind === "boss") foe.volleys = (foe.volleys ?? 0) + 1;
       }
       if (
         foe.hp > 0 &&
@@ -567,9 +607,16 @@ export class ArcadeSimulation {
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       if (s.enemy) {
-        if (Math.hypot(s.x - p.x, s.y - p.y) < 16 && this.invulnerable <= 0) {
+        const distance = Math.hypot(s.x - p.x, s.y - p.y);
+        if (distance < 16 && this.invulnerable <= 0) {
           s.y = 1000;
           this.damage(p.x, p.y);
+        } else if (distance < 36 && !s.grazed && this.invulnerable <= 0) {
+          s.grazed = true;
+          if (this.energy < 100) {
+            this.energy = Math.min(100, this.energy + 6);
+            this.emit("pickup", s.x, s.y, 0xa7eee2);
+          }
         }
       } else {
         const target = this.foes.find(
@@ -647,8 +694,9 @@ export class ArcadeSimulation {
     this.crystals = [];
     for (let row = 0; row < 6; row++)
       for (let col = 0; col < 8; col++) {
+        const edge = row === 0 || row === 5 ? 2 : 1;
         if (
-          (this.stage === 2 && (row + col) % 3 === 0) ||
+          (this.stage === 2 && (col < edge || col > 7 - edge)) ||
           (this.stage === 3 && row < 2 && col > 1 && col < 6)
         )
           continue;
@@ -669,7 +717,23 @@ export class ArcadeSimulation {
     const angle = (480 - this.paddle) * 0.00145;
     return { vx: Math.sin(angle) * 400, vy: -Math.cos(angle) * 400 };
   }
+  get prismReturnX() {
+    const b = this.ball;
+    if (
+      !b.active ||
+      b.vy <= 0 ||
+      b.y > 482 ||
+      this.crystals.some((crystal) => b.y - 8 <= crystal.y + crystal.height)
+    )
+      return null;
+    const wallSpan = 942 - 18;
+    const projected = b.x + (b.vx * (482 - b.y)) / b.vy - 18;
+    const period = wallSpan * 2;
+    const reflected = ((projected % period) + period) % period;
+    return 18 + Math.min(reflected, period - reflected);
+  }
   private breaker(dt: number, input: ArcadeInput) {
+    const lastPaddle = this.paddle;
     this.paddle = Math.max(
       this.paddleWidth / 2 + 12,
       Math.min(
@@ -724,8 +788,13 @@ export class ArcadeSimulation {
       b.y >= 482 &&
       Math.abs(b.x - this.paddle) < half + 8
     ) {
-      const angle =
-          Math.max(-1, Math.min(1, (b.x - this.paddle) / (half + 8))) * 1.08,
+      const momentum =
+        Math.max(-1, Math.min(1, (this.paddle - lastPaddle) / (dt * 570))) *
+        0.22;
+      const angle = Math.max(
+          -1.16,
+          Math.min(1.16, ((b.x - this.paddle) / (half + 8)) * 1.08 + momentum),
+        ),
         speed = Math.min(650, Math.hypot(b.vx, b.vy) + 8);
       b.vx = Math.sin(angle) * speed;
       b.vy = -Math.cos(angle) * speed;

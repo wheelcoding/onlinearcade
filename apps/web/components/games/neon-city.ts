@@ -1,4 +1,10 @@
 import type Phaser from "phaser";
+export const NEON_PALETTES = [
+  { sky: 0x1c1836, rooftops: 0xefd2ff, sun: 0xf9b8a3, rail: 0x81efd6 },
+  { sky: 0x102c3a, rooftops: 0xa5f4ee, sun: 0xe4f5c4, rail: 0xabecff },
+  { sky: 0x311e31, rooftops: 0xf1b0a5, sun: 0xffcf8a, rail: 0xffa4b5 },
+  { sky: 0x191537, rooftops: 0xc3b7ff, sun: 0xe5abeb, rail: 0xb8a9fd },
+] as const;
 /** Bake windows and building outlines once. Scroll three textures instead of rebuilding geometry every frame. */
 export function createNeonCity(scene: Phaser.Scene) {
   const background = scene.add
@@ -33,6 +39,12 @@ export function createNeonCity(scene: Phaser.Scene) {
         paint.lineStyle(2, 0xebcae3, 0.8);
         paint.lineBetween(x + 16, y + 33, x + 48, y + 33);
       }
+      if (i % 4 < 2) {
+        paint.lineStyle(2, 0xa0c9dc, 0.42);
+        paint.lineBetween(x + span * 0.42, y, x + span * 0.42, y - 17);
+        paint.fillStyle(0xf6b487, 0.8);
+        paint.fillCircle(x + span * 0.42, y - 17, 2);
+      }
     }
     paint.generateTexture(key, width, 440);
     paint.destroy();
@@ -41,10 +53,18 @@ export function createNeonCity(scene: Phaser.Scene) {
       .setOrigin(0)
       .setDepth(-10 + layer);
   });
+  let district = -1;
   return {
-    update(time: number) {
+    update(distance: number, index: number) {
+      if (district !== index) {
+        district = index;
+        const palette = NEON_PALETTES[index];
+        background.setFillStyle(palette.sky);
+        layers.forEach((layer) => layer.setTint(palette.rooftops));
+      }
       layers.forEach(
-        (layer, i) => (layer.tilePositionX = time * (12 + i * 22) + 120),
+        (layer, i) =>
+          (layer.tilePositionX = distance * (0.04 + i * 0.072) + 120),
       );
     },
     dispose() {

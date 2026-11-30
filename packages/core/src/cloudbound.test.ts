@@ -5,6 +5,17 @@ const advance = (s: CloudSimulation, seconds: number) => {
   for (let i = 0; i < Math.round(seconds * 120); i++)
     s.advance(1 / 120, cloudIdle());
 };
+test("Cloudbound practice starts and recovers at a valid checkpoint", () => {
+  const s = new CloudSimulation(20);
+  assert.equal(s.reached, 20);
+  assert.equal(s.standing, 20);
+  assert.equal(s.z, CLOUD_PLATFORMS[20].z);
+  assert.equal(s.falls, 0);
+  s.respawn();
+  assert.equal(s.standing, 20);
+  assert.equal(s.falls, 1);
+  assert.equal(new CloudSimulation(17).checkpoint, 0);
+});
 test("Cloudbound fixed-step movement agrees at 30, 60 and 144 Hz; D moves screen-right", () => {
   const states = [30, 60, 144].map((fps) => {
     const s = new CloudSimulation();

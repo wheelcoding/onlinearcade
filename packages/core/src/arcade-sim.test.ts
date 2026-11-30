@@ -8,6 +8,8 @@ import {
   isSolved,
   runnerSpikeOffsets,
   runnerHitsObstacle,
+  dailyPuzzleSeed,
+  starfallVolley,
 } from "./index";
 const ready = (kind: ConstructorParameters<typeof ArcadeSimulation>[0]) => {
   const s = new ArcadeSimulation(kind, 42);
@@ -68,6 +70,19 @@ test("runner collision grants invulnerability and gems chain without repeat pick
   assert.ok(s.totalScore >= 75);
   ticks(s, 5);
   assert.equal(s.collected, 2);
+});
+test("runner quick drop reaches the ground faster with distinct landing feedback", () => {
+  const normal = ready("neon-dash");
+  const drop = ready("neon-dash");
+  for (const run of [normal, drop]) {
+    run.step({ ...noArcadeInput(), jump: true });
+    ticks(run, 25);
+  }
+  ticks(normal, 30);
+  ticks(drop, 30, { ...noArcadeInput(), y: 1 });
+  assert.equal(normal.grounded, false);
+  assert.equal(drop.grounded, true);
+  assert.ok(drop.events.some((event) => event.kind === "land"));
 });
 test("shooter normalized diagonal movement, aimed enemy fire and bounded projectiles", () => {
   const s = ready("starfall"),
@@ -148,6 +163,42 @@ test("nova requires full charge and removes enemy shots without granting invinci
   ticks(s, 120);
   assert.equal(s.invulnerable, 0);
 });
+test("Starfall alternates boss patterns and grants each close pass one nova bonus", () => {
+  const s = ready("starfall");
+  const foe = {
+    id: 1,
+    kind: "boss",
+    x: 480,
+    y: 150,
+    vx: 0,
+    vy: 0,
+    hp: 24,
+    maxHp: 24,
+    fire: 0,
+    age: 0,
+  } as const;
+  const fan = starfallVolley(foe, s.player);
+  const columns = starfallVolley({ ...foe, volleys: 1 }, s.player);
+  assert.equal(fan.length, 5);
+  assert.ok(fan[0].vx > fan[4].vx);
+  assert.deepEqual(
+    columns.map((shot) => shot.x),
+    [408, 444, 480, 516, 552],
+  );
+  assert.ok(columns.every((shot) => shot.vx === 0));
+  s.energy = 0;
+  s.shots.push({
+    x: s.player.x - 27,
+    y: s.player.y,
+    vx: 0,
+    vy: 0,
+    enemy: true,
+  });
+  ticks(s, 3);
+  assert.equal(s.lives, 3);
+  assert.ok(s.energy > 6 && s.energy < 7);
+  assert.equal(s.shots[0].grazed, true);
+});
 test("Prism Break launches inward from either side and straight from the center", () => {
   for (const [x, direction] of [
     [100, 1],
@@ -209,6 +260,21 @@ test("breaker catches falling powerups, bounces away from walls and resets after
   s.step(noArcadeInput());
   assert.equal(s.ball.x, s.paddle);
 });
+test("breaker return guide reflects side walls below the crystal field", () => {
+  const s = ready("prism-break");
+  s.ball = { x: 927, y: 432, vx: 200, vy: 200, active: true };
+  assert.equal(s.prismReturnX, 907);
+  s.ball.y = 140;
+  assert.equal(s.prismReturnX, null);
+  assert.deepEqual(
+    [1, 2, 3].map((stage) => {
+      s.stage = stage;
+      s.makeStage();
+      return s.crystals.length;
+    }),
+    [48, 32, 40],
+  );
+});
 test("breaker final crystal completes once, stops scoring and all three sectors are reachable", () => {
   const s = ready("prism-break");
   for (let stage = 1; stage <= 3; stage++) {
@@ -250,6 +316,13 @@ test("all puzzle difficulties generate reproducible, solvable, unsolved boards",
         new ArcadeSimulation("tile-shift", seed, difficulty).board,
       );
     }
+});
+test("the daily puzzle stays the same through a UTC day and changes at midnight", () => {
+  const day = Date.UTC(2026, 10, 30);
+  const board = (now: number) =>
+    new ArcadeSimulation("tile-shift", dailyPuzzleSeed(now)).board;
+  assert.deepEqual(board(day), board(day + 86_399_999));
+  assert.notDeepEqual(board(day), board(day + 86_400_000));
 });
 test("tile undo restores the previous board; hints highlight a legal tile and incur a score penalty", () => {
   const s = ready("tile-shift"),

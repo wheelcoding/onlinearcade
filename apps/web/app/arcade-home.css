@@ -45,23 +45,32 @@
 }
 .arcade-home {
   background:
-    radial-gradient(ellipse at 20% 10%, #4d2a1e44, transparent 47rem), #1a1716;
+    radial-gradient(ellipse at 12% 6%, #75452b38, transparent 48rem),
+    radial-gradient(ellipse at 93% 44%, #273f4329, transparent 44rem), #1b1716;
   --arcade-width: min(1260px, calc(100% - 56px));
 }
 .arcade-hero {
+  --hero-accent: #ffb384;
   position: relative;
   isolation: isolate;
   display: grid;
   align-items: center;
   width: var(--arcade-width);
-  min-height: clamp(380px, 36vw, 530px);
+  min-height: clamp(410px, 42vw, 560px);
   margin: 30px auto 0;
   border: 1px solid #9a786354;
   border-radius: 28px;
   padding: clamp(28px, 5vw, 80px);
+  padding-bottom: clamp(103px, 10vw, 137px);
   overflow: hidden;
   background: #28202b;
   box-shadow: 0 25px 58px #0004;
+}
+.arcade-hero[data-feature="sunset-circuit"] {
+  --hero-accent: #ffbc7c;
+}
+.arcade-hero[data-feature="cloudbound"] {
+  --hero-accent: #c6ebe2;
 }
 .arcade-hero-art {
   position: absolute;
@@ -71,6 +80,15 @@
   height: 100%;
   object-fit: cover;
   object-position: 72% 53%;
+  animation: hero-art-in 300ms ease-out both;
+}
+@keyframes hero-art-in {
+  from {
+    opacity: 0.64;
+  }
+  to {
+    opacity: 1;
+  }
 }
 .arcade-hero::after {
   content: "";
@@ -102,7 +120,7 @@
 .arcade-hero h1 span {
   display: block;
   margin-bottom: 11px;
-  color: #fbb98d;
+  color: var(--hero-accent);
   font-size: 0.34em;
   line-height: 1.1;
   letter-spacing: -0.035em;
@@ -119,7 +137,7 @@
   font-size: 15px;
 }
 .arcade-hero .primary {
-  background: #ffab73;
+  background: var(--hero-accent);
   box-shadow: none;
 }
 .arcade-hero .primary:hover {
@@ -130,28 +148,44 @@
   color: #fff0de;
   border-color: #ecd8c54f;
 }
-.arcade-hero-caption {
+.arcade-feature-list {
   position: absolute;
-  right: 20px;
-  bottom: 20px;
+  right: 18px;
+  bottom: 18px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  width: min(495px, calc(100% - 36px));
+}
+.arcade-feature-list button {
   display: flex;
   align-items: center;
-  gap: 10px;
-  border: 1px solid #eac9ab4a;
-  border-radius: 14px;
-  background: #17151bdd;
-  padding: 10px 14px 10px 10px;
+  gap: 9px;
+  min-height: 56px;
+  border: 1px solid #f9dbc946;
+  border-radius: 12px;
+  background: #17151bef;
+  padding: 8px 10px;
   color: #f7eadb;
-  backdrop-filter: blur(10px);
+  text-align: left;
+  box-shadow: 0 4px 12px #0003;
 }
-.arcade-hero-caption strong {
+.arcade-feature-list button[aria-pressed="true"] {
+  background: #302623f5;
+  border-color: var(--hero-accent);
+}
+.arcade-feature-list button:hover {
+  background: #3b2b26;
+}
+.arcade-feature-list strong {
   display: block;
-  font-size: 15px;
+  font-size: 14px;
+  line-height: 1.2;
 }
-.arcade-hero-caption small {
+.arcade-feature-list small {
   display: block;
   color: #d4c2b8;
-  font-size: 12px;
+  font-size: 11px;
   margin-top: 3px;
 }
 .arcade-feature-mark {
@@ -159,9 +193,10 @@
   place-items: center;
   width: 34px;
   height: 34px;
-  background: #ffac7333;
+  flex: none;
+  background: #fff4df17;
   border-radius: 9px;
-  color: #ffc395;
+  color: var(--hero-accent);
 }
 .arcade-home .arcade-library {
   width: var(--arcade-width);
@@ -172,6 +207,49 @@
 .arcade-library-heading {
   gap: 14px;
   margin-bottom: 18px;
+}
+.arcade-recents {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  padding: 13px 16px;
+  margin-bottom: 26px;
+  background: #28211e;
+  border: 1px solid #594941;
+  border-radius: 14px;
+}
+.arcade-recent-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #eec5a6;
+}
+.arcade-recent-heading h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 750;
+}
+.arcade-recent-games {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.arcade-recent-games button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 11px;
+  padding: 7px 10px;
+  min-height: 36px;
+  background: #3a2d26;
+  color: #f5e7d9;
+  border: 1px solid #745843;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.arcade-recent-games button:hover {
+  border-color: #ffc395;
 }
 .arcade-library-heading h2 {
   font-size: clamp(29px, 4.2vw, 49px);
@@ -227,7 +305,7 @@
 .arcade-card {
   display: flex;
   flex-direction: column;
-  background: #29211e;
+  background: linear-gradient(155deg, #30251f, #241e1d 75%);
   border: 1px solid #5b4840;
   border-radius: 16px;
   overflow: hidden;
@@ -258,6 +336,29 @@
   background: #121019e8;
   color: #fff2dd;
   border-color: #fff3;
+}
+.arcade-favorite {
+  position: absolute;
+  z-index: 1;
+  right: 8px;
+  top: 8px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  background: #18131ee8;
+  color: #f8e4d6;
+  border: 1px solid #f8e4d653;
+  border-radius: 10px;
+}
+.arcade-favorite[aria-pressed="true"] {
+  background: #422339;
+  color: #ffc1bd;
+  border-color: #fcc0b8;
+}
+.arcade-favorite:hover {
+  border-color: #fff3da;
 }
 .arcade-card .game-info {
   flex: 1;
@@ -402,11 +503,12 @@
     --arcade-width: calc(100% - 32px);
   }
   .arcade-hero {
-    min-height: max(370px, 65vw);
+    min-height: max(430px, 65vw);
     margin-top: 16px;
     padding: 22px;
     border-radius: 20px;
-    align-items: end;
+    align-content: end;
+    gap: 20px;
   }
   .arcade-hero-art {
     object-position: 74% 50%;
@@ -426,20 +528,22 @@
   .arcade-hero p {
     margin: 12px 0 16px;
   }
-  .arcade-hero-caption {
-    top: 12px;
-    right: 12px;
-    bottom: auto;
-    border-radius: 11px;
-    padding: 7px 9px;
+  .arcade-feature-list {
+    position: relative;
+    inset: auto;
+    width: 100%;
+  }
+  .arcade-feature-list button {
+    min-height: 48px;
+    padding: 6px 7px;
   }
   .arcade-feature-mark {
     display: none;
   }
-  .arcade-hero-caption strong {
+  .arcade-feature-list strong {
     font-size: 12px;
   }
-  .arcade-hero-caption small {
+  .arcade-feature-list small {
     font-size: 11px;
   }
   .arcade-home .arcade-library {
@@ -463,6 +567,12 @@
   .arcade-card .game-type {
     font-size: 9px;
     padding: 4px 6px;
+  }
+  .arcade-favorite {
+    width: 34px;
+    height: 34px;
+    right: 6px;
+    top: 6px;
   }
   .arcade-card .game-info p {
     font-size: 13px;
@@ -501,8 +611,17 @@
   .arcade-card-actions .arcade-card-friends {
     flex: 1;
   }
+  .arcade-card .game-type {
+    max-width: calc(100% - 54px);
+  }
+  .arcade-recents {
+    padding: 10px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
+  .arcade-hero-art {
+    animation: none;
+  }
   .arcade-home *,
   .arcade-header *,
   .play-screen * {
