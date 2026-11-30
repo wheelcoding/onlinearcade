@@ -1,6 +1,6 @@
 # OnlineArcade
 
-An original, responsive browser arcade built with Next.js, React, TypeScript, Tailwind, Phaser, Three.js, Node.js and Socket.IO. The lobby uses original illustrations and Boostball cover art. Game graphics are generated locally with Phaser, Three.js and Canvas.
+An original, responsive browser arcade built with Next.js, React, TypeScript, Tailwind, Phaser, Three.js, Node.js and Socket.IO. The lobby uses original illustrated covers. Phaser, Three.js and Canvas render the games.
 
 ## Local development
 
@@ -23,7 +23,11 @@ npm run build
 
 Choose **Play** to start a game in a full-screen view. Use the X button or Escape to return to the library. Game Options holds controls, audio, and restart. On phones the action buttons sit at the bottom of the screen. The 2D games keep their aspect ratio so the whole board stays visible.
 
+Tap a card's heart to save it in **Favorites**. The browser remembers favorites, recently played games, and the sound setting.
+
 Sunset Circuit opens a quick race on Sunset Bay. Choose **Game options → Choose track and mode** to change tracks, tune the kart, or start a Time Trial. Boostball and Party Planet open in practice. Choose **Friends** on a multiplayer game card to select it in your party.
+
+Choose **Daily puzzle** in Tile Shift to solve the same board as other players for that UTC date. The regular puzzle modes contribute to Tile Shift leaderboards. **Game options** also includes single-round Party Planet practice, Cloudbound checkpoint practice, and three untimed Boostball drills.
 
 ## Workspaces
 
@@ -72,7 +76,7 @@ NEXT_PUBLIC_BASE_PATH=/onlinearcade npm run build
 
 ## Expanded arcade
 
-Five playable games now ship: **Neon Dash** (double-jump runner and collectible shards), **Sunset Circuit** (Three.js kart Grand Prix and ghost Time Trial, 3 laps), **Starfall** (auto-fire survival shooter), **Prism Break** (48-crystal brick breaker), and **Tile Shift** (solvable 15-puzzle). Cloudbound and Party Planet remain marked in development.
+The library has eight playable games. **Neon Dash** is a double-jump runner. **Sunset Circuit** offers kart Grand Prix and ghost Time Trial. **Starfall** is an auto-fire survival shooter. **Prism Break** is a three-sector brick breaker. **Tile Shift** is a 15-puzzle. **Cloudbound** is a floating-island climb. **Party Planet** combines three multiplayer mini-games. **Boostball** is 3D car soccer.
 
 Every game includes keyboard/touch controls and restart. New games share pause, fullscreen, instructions, an end-of-run overlay and cleanup of engine resources. The new game art is original inline SVG; the engines draw procedural graphics. No external assets are required.
 

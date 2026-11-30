@@ -24,7 +24,7 @@ export const games: GameDefinition[] = [
     controls:
       "WASD / arrows drive · Z powerslide · Shift boost · Space jump · X directional dodge · C camera · Touch controls",
     objective:
-      "Score more goals in three minutes or win in sudden-death overtime. Play in a party, against AI or in untimed free play.",
+      "Win in three minutes or sudden-death overtime. Use Free play to practice center shots, aerials and goal-line saves.",
   },
   {
     id: "neon-dash",
@@ -33,10 +33,10 @@ export const games: GameDefinition[] = [
     type: "2D · SOLO",
     art: "neon",
     tag: "DELUXE",
-    desc: "Chain the shards. Phase through danger. Own the neon night.",
+    desc: "Chain shards and dash through four neon districts.",
     playable: true,
     controls:
-      "← → / A D move · Space / ↑ double jump · Shift / X phase dash · Tap to jump",
+      "← → / A D move · Space / ↑ double jump · ↓ / S quick drop · Shift / X phase dash",
     objective:
       "Three shields, double jumps and a rechargeable phase dash. Chain shards up to ×5 and dodge spikes and hovering drones.",
   },
@@ -47,11 +47,11 @@ export const games: GameDefinition[] = [
     type: "3D · GRAND PRIX",
     art: "racing",
     tag: "4 TRACKS · 3D",
-    desc: "Drift. Boost. Overtake. Four circuits, one podium.",
+    desc: "Drift, draft and overtake on four distinct circuits.",
     playable: true,
     controls: "↑ / W accelerate · ↓ / S brake · ← → / A D steer",
     objective:
-      "Choose one of four courses and complete three laps through every gate. Brake for the corners and use Shift to boost.",
+      "Complete three laps through every gate. Draft behind rivals in Grand Prix to gain speed on straights.",
   },
   {
     id: "starfall",
@@ -65,7 +65,7 @@ export const games: GameDefinition[] = [
     controls:
       "Arrow keys / WASD move · Auto-fire · Space nova burst · Drag to steer on touch",
     objective:
-      "Clear enemy waves and a boss every third wave. Collect shield/triple-shot upgrades. A fully charged nova clears hostile shots and damages enemies.",
+      "Watch for boss attack warnings and skim hostile shots to recharge your nova. A full nova clears shots and damages enemies.",
   },
   {
     id: "prism-break",
@@ -78,7 +78,7 @@ export const games: GameDefinition[] = [
     playable: true,
     controls: "← → / A D or pointer to move · Space / tap to launch",
     objective:
-      "Clear three sectors with 3 lives. Catch wide-paddle and slow-field power-ups, break armored crystals twice, and build ricochet chains. Challenge score: up to 2,400.",
+      "Clear three sectors with three lives. Use the return marker to line up the paddle and catch falling power-ups.",
   },
   {
     id: "tile-shift",
@@ -87,12 +87,12 @@ export const games: GameDefinition[] = [
     type: "2D · PUZZLE",
     art: "tiles",
     tag: "DELUXE",
-    desc: "Slide into place. Three difficulties. One satisfying solution.",
+    desc: "Solve the daily board or choose from three difficulties.",
     playable: true,
     controls:
       "Click / tap a tile beside the gap · Arrow keys move the gap · U undo · H hint",
     objective:
-      "Arrange tiles 1–15 with the gap at bottom right. Choose Easy, Normal or Hard. Undo costs 120 points; a suggested-move hint costs 600. Hints are legal suggestions, not an optimal solver.",
+      "Arrange tiles 1–15 with the gap at bottom right. Undo costs 120 points and a suggested move costs 600.",
   },
   {
     id: "cloudbound",
@@ -106,7 +106,7 @@ export const games: GameDefinition[] = [
     controls:
       "WASD / arrows move · Space double jump · Shift / X dash · R checkpoint",
     objective:
-      "Cross 31 floating islands, find crystals and reach the summit portal.",
+      "Cross 31 islands and reach the summit portal. Start at a later checkpoint to practice a region.",
   },
   {
     id: "party-planet",
@@ -118,7 +118,8 @@ export const games: GameDefinition[] = [
     desc: "Grab stars. Dodge meteors. Find your color. Party with friends or practice solo.",
     playable: true,
     controls: "WASD / arrows or touch directions to move",
-    objective: "Three rounds. One party champion. Scores stay in the party.",
+    objective:
+      "Play all three rounds with friends or pick a round to practice solo.",
   },
 ];
 export const rankedGames = games.filter(

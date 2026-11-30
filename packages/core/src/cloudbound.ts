@@ -86,7 +86,12 @@ export class CloudSimulation {
   private buffer = 0;
   private lastJump = false;
   private lastDash = false;
-  constructor() {
+  private readonly startAt: number;
+  constructor(startAt = 0) {
+    this.startAt =
+      CLOUD_PLATFORMS[startAt]?.kind === "checkpoint" ? startAt : 0;
+    this.checkpoint = this.startAt;
+    this.reached = this.startAt;
     this.respawn(false);
   }
   pose(p: CloudPlatform, time = this.time) {
@@ -289,7 +294,7 @@ export class CloudSimulation {
       }
     }
     for (const p of CLOUD_PLATFORMS) {
-      if (this.crystals.has(p.id)) continue;
+      if (p.id < this.startAt || this.crystals.has(p.id)) continue;
       const v = this.pose(p);
       if (
         Math.hypot(this.x - v.x, this.z - v.z) < 0.95 &&

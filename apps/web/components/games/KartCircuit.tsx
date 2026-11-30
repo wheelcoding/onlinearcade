@@ -36,6 +36,7 @@ export type RaceHud = {
   position: number;
   driftCharge: number;
   drifting: boolean;
+  drafting: boolean;
   turbo: boolean;
   gear: string;
   wrongWay: boolean;
@@ -168,6 +169,7 @@ export default function KartCircuit({
         position: sim.position,
         driftCharge: p.driftCharge,
         drifting: p.drifting,
+        drafting: p.drafting,
         turbo: p.turbo > 0 || p.boosting,
         gear:
           p.speed < -0.5

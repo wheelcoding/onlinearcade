@@ -55,6 +55,7 @@ export type Vehicle = {
   energy: number;
   boosting: boolean;
   drifting: boolean;
+  drafting: boolean;
   driftCharge: number;
   turbo: number;
   padCooldown: number;
@@ -180,6 +181,7 @@ export class RaceSimulation {
           energy: 100,
           boosting: false,
           drifting: false,
+          drafting: false,
           driftCharge: 0,
           turbo: 0,
           padCooldown: 0,
@@ -253,6 +255,9 @@ export class RaceSimulation {
       return;
     }
     this.time += dt;
+    if (this.mode === "grand-prix" && !this.humans) {
+      for (const car of this.cars) car.drafting = this.hasDraft(car);
+    }
     for (const car of this.cars)
       this.drive(
         car,
@@ -335,6 +340,7 @@ export class RaceSimulation {
       steer: 0,
       driftCharge: 0,
       drifting: false,
+      drafting: false,
       turbo: 0,
       boosting: false,
       recovering: 1,
@@ -343,6 +349,26 @@ export class RaceSimulation {
     car.penalty += 2;
     car.recoveries++;
     this.events.push({ type: "recover", carId, value: 2 });
+  }
+  private hasDraft(car: Vehicle) {
+    if (car.speed < 12 || car.finishedAt !== null || car.recovering > 0)
+      return false;
+    const fx = Math.sin(car.heading),
+      fz = Math.cos(car.heading);
+    return this.cars.some((leader) => {
+      if (
+        leader === car ||
+        leader.speed < 10 ||
+        leader.finishedAt !== null ||
+        leader.recovering > 0 ||
+        Math.cos(leader.heading - car.heading) < 0.94
+      )
+        return false;
+      const dx = leader.x - car.x,
+        dz = leader.z - car.z,
+        ahead = dx * fx + dz * fz;
+      return ahead > 3 && ahead < 13 && Math.abs(dz * fx - dx * fz) < 1.65;
+    });
   }
   private drive(car: Vehicle, raw: RaceInput, dt: number) {
     if (car.finishedAt !== null) {
@@ -373,6 +399,7 @@ export class RaceSimulation {
     const wasDrifting = car.drifting;
     car.drifting =
       input.drift && forwardSpeed > 9 && Math.abs(car.steer) > 0.12 && !off;
+    if (off || car.drifting || input.brake > 0.1) car.drafting = false;
     if (!car.drifting && wasDrifting) {
       if (car.driftCharge >= 1.1) {
         car.turbo = car.driftCharge >= 2.3 ? 1.6 : 0.85;
@@ -433,7 +460,7 @@ export class RaceSimulation {
     acceleration -= slope * 7;
     if (Math.abs(longitudinal) > 0.03)
       acceleration -=
-        (0.6 + longitudinal * longitudinal * 0.007) *
+        (0.6 + longitudinal * longitudinal * (car.drafting ? 0.004 : 0.007)) *
         (longitudinal > 0 ? 1 : -1);
     if (off) acceleration -= longitudinal * 1.4;
     longitudinal += acceleration * dt;

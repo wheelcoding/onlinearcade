@@ -111,6 +111,32 @@ test("free play starts immediately, keeps running, and resets for another shot",
   assert.ok(s.state.countdown < 1.2);
 });
 
+test("free play launches high balls and repeatable incoming shots on the full field", () => {
+  const aerial = new BoostballSimulation(
+    roster.slice(0, 1),
+    true,
+    "expanded",
+    "aerial",
+  );
+  assert.ok(aerial.state.ball.height! > 100);
+  assert.ok(aerial.state.ball.vz! > 0);
+  const save = new BoostballSimulation(
+    roster.slice(0, 1),
+    true,
+    "expanded",
+    "save",
+  );
+  const initial = { ...save.state.ball };
+  assert.ok(initial.x < centerX && initial.vx < 0);
+  run(save, 3.8);
+  assert.equal(save.state.score[1], 1);
+  assert.deepEqual(save.state.ball, initial);
+  assert.equal(
+    new BoostballSimulation(roster, false, "expanded", "save").state.ball.x,
+    centerX,
+  );
+});
+
 test("boost pads recharge, grant fuel once, and require a grounded car", () => {
   const s = new BoostballSimulation(roster);
   s.state.countdown = 0;

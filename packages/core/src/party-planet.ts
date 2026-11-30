@@ -9,6 +9,8 @@ export const PLANET_ROUNDS = [
     rule: "Stand on the numbered safe color when the timer closes. Safe tiles earn 5 points.",
   },
 ] as const;
+export const PLANET_ROUND_SECONDS = 20;
+export type PlanetRound = 0 | 1 | 2;
 export const PLANET_COLORS = [
   "#ef9a64",
   "#86cdb9",
@@ -61,15 +63,16 @@ export class PlanetSimulation {
   constructor(
     roster: { id: string; name: string; color: string }[],
     seed = 17,
+    private readonly practiceRound?: PlanetRound,
   ) {
     this.seed = seed >>> 0;
     this.state = {
       tick: 0,
-      round: 0,
+      round: practiceRound ?? 0,
       time: 0,
       countdown: 3,
       complete: false,
-      safe: 0,
+      safe: practiceRound === 2 ? 2 : 0,
       players: roster.map((p, i) => ({
         ...p,
         x: 210 + (i % 4) * 175,
@@ -203,8 +206,8 @@ export class PlanetSimulation {
           }
       }
     }
-    if (s.time >= 20) {
-      if (s.round === 2) {
+    if (s.time >= PLANET_ROUND_SECONDS) {
+      if (this.practiceRound !== undefined || s.round === 2) {
         s.complete = true;
         return;
       }

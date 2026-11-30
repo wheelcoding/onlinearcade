@@ -6,6 +6,7 @@ import {
   boostballBot,
   type BallInput,
   type BallState,
+  type BoostballDrill,
 } from "@onlinearcade/core";
 import type { OnlineRaceLink } from "../lib/use-party";
 import type { BallCamera, BallView } from "./games/boostball-view";
@@ -14,12 +15,27 @@ import {
   PlayOptions,
   PlayScreen,
   PlayTouchControls,
+  useGameSound,
   driveKeys,
   isGameInput,
 } from "./PlayScreen";
 import { createArcadeAudio } from "../lib/arcade-audio";
 
 const MATCH_CONNECTED = "Connected · server-controlled match";
+const drills: Record<BoostballDrill, { name: string; tip: string }> = {
+  kickoff: {
+    name: "Center shot",
+    tip: "Line up behind the ball, then boost through it toward the orange goal.",
+  },
+  aerial: {
+    name: "Aerial shot",
+    tip: "Boost toward the high ball, then jump and dodge into it.",
+  },
+  save: {
+    name: "Goal-line save",
+    tip: "Drive across the mouth of the blue goal to intercept the incoming shot.",
+  },
+};
 
 function ArenaMap({ state, mine }: { state: BallState; mine: string }) {
   const {
@@ -171,16 +187,17 @@ export default function Boostball({
 }) {
   const [attempt, setAttempt] = useState(0),
     [practice, setPractice] = useState<"match" | "free">("match"),
+    [drill, setDrill] = useState<BoostballDrill>("kickoff"),
     [hud, setHud] = useState<BallState | null>(null),
     [notice, setNotice] = useState("Loading stadium…"),
     [error, setError] = useState(""),
     [cameraMode, setCameraMode] = useState<BallCamera>("chase"),
     [loading, setLoading] = useState(false),
-    [muted, setMuted] = useState(false),
     [paused, setPaused] = useState(false);
   const cameraRef = useRef<BallCamera>("chase");
   const freePlay = !link && practice === "free";
   cameraRef.current = cameraMode;
+  const [muted, setMuted] = useGameSound();
   const mount = useRef<HTMLDivElement>(null),
     indicator = useRef<HTMLDivElement>(null),
     held = useRef(new Set<string>()),
@@ -231,6 +248,8 @@ export default function Boostball({
                 { id: "bot", name: "Sparky · AI" },
               ],
           freePlay,
+          "expanded",
+          drill,
         );
     const soloInputs = new Map<string, BallInput>();
     let latest: BallState | null = sim?.state ?? null;
@@ -281,6 +300,10 @@ export default function Boostball({
       if (!e.repeat) audio.current?.unlock();
       if (e.code === "KeyP" && !e.repeat && !latest?.complete) {
         pause(!pauseRef.current);
+        return;
+      }
+      if (freePlay && e.code === "KeyR" && !e.repeat) {
+        restart();
         return;
       }
       if (pauseRef.current) return;
@@ -423,7 +446,7 @@ export default function Boostball({
       link?.socket.off("disconnect", disconnected);
       link?.socket.off("party:removed", removed);
     };
-  }, [link, attempt, freePlay]);
+  }, [link, attempt, freePlay, drill]);
   const car = hud?.cars.find((value) => value.id === (link?.memberId ?? "you"));
   const upgradedRules = !link || !!hud?.pads;
   const score = hud?.score ?? [0, 0];
@@ -487,18 +510,39 @@ export default function Boostball({
                     setPractice(
                       event.target.value === "free" ? "free" : "match",
                     );
-                    event.currentTarget
-                      .closest("details")
-                      ?.removeAttribute("open");
-                    mount.current?.parentElement?.focus({
-                      preventScroll: true,
-                    });
                   }}
                 >
                   <option value="match">Match vs Sparky</option>
                   <option value="free">Free play</option>
                 </select>
               </label>
+            )}
+            {freePlay && (
+              <>
+                <label>
+                  Free play drill
+                  <select
+                    value={drill}
+                    onChange={(event) => {
+                      pause(false);
+                      setDrill(event.target.value as BoostballDrill);
+                      event.currentTarget
+                        .closest("details")
+                        ?.removeAttribute("open");
+                      mount.current?.parentElement?.focus({
+                        preventScroll: true,
+                      });
+                    }}
+                  >
+                    {(Object.keys(drills) as BoostballDrill[]).map((id) => (
+                      <option key={id} value={id}>
+                        {drills[id].name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p>{drills[drill].tip} Press R to reset the field.</p>
+              </>
             )}
             <label>
               Camera
@@ -564,7 +608,7 @@ export default function Boostball({
             {hud?.complete
               ? "FT"
               : freePlay
-                ? "Free play"
+                ? drills[drill].name
                 : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`}
           </strong>
         </div>
@@ -587,7 +631,9 @@ export default function Boostball({
                   hud.goal.includes("GOAL") ? hud.lastGoal?.team : undefined
                 }
               >
-                <strong>{hud.goal}</strong>
+                <strong>
+                  {freePlay && !hud.lastGoal ? drills[drill].name : hud.goal}
+                </strong>
                 {scorer && hud.goal.includes("GOAL") && (
                   <span>{scorer.name}</span>
                 )}

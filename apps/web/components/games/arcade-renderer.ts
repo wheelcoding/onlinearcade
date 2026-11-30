@@ -1,6 +1,10 @@
 import type Phaser from "phaser";
-import { runnerSpikeOffsets, type ArcadeSimulation } from "@onlinearcade/core";
-import { createNeonCity } from "./neon-city";
+import {
+  runnerSpikeOffsets,
+  starfallVolley,
+  type ArcadeSimulation,
+} from "@onlinearcade/core";
+import { createNeonCity, NEON_PALETTES } from "./neon-city";
 export function createArcadeArt(scene: Phaser.Scene, kind: string) {
   const city = kind === "neon-dash" ? createNeonCity(scene) : null;
   const g = scene.add.graphics(),
@@ -87,7 +91,7 @@ export function createArcadeArt(scene: Phaser.Scene, kind: string) {
             : 0x0d172b,
       );
       if (!city) g.fillRect(0, 0, w, h);
-      city?.update(t);
+      city?.update(sim.distance, sim.district);
       if (kind !== "tile-shift")
         for (let i = 0; i < 90; i++) {
           const z = 0.3 + (i % 5) * 0.25,
@@ -100,15 +104,16 @@ export function createArcadeArt(scene: Phaser.Scene, kind: string) {
           g.fillCircle(x, y, z);
         }
       if (kind === "neon-dash") {
-        glow(760, 140, 90, 0xcba0cf);
+        const { sun, rail } = NEON_PALETTES[sim.district];
+        glow(760, 140, 90, sun);
         for (let i = 0; i < 10; i++) {
           const y = 65 + i * 15,
             half = Math.sqrt(Math.max(0, 82 ** 2 - (y - 140) ** 2));
-          rect(760 - half, y, half * 2, 9, i < 4 ? 0xf0b2ac : 0xad87ca, 1, 0.8);
+          rect(760 - half, y, half * 2, 9, sun, 1, 0.9 - i * 0.055);
         }
         rect(0, 440, 960, 100, 0x1b2038, 0);
         for (let i = 0; i < 18; i++) {
-          const x = (i * 70 - sim.distance) % 1260;
+          const x = ((i * 70 - (sim.distance % 1260) + 1260) % 1260) - 140;
           g.lineStyle(1, 0x536b97, 0.25);
           g.lineBetween(x, 444, x - 90, 540);
         }
@@ -116,8 +121,12 @@ export function createArcadeArt(scene: Phaser.Scene, kind: string) {
           g.lineStyle(1, 0x8a7cab, 0.18);
           g.lineBetween(0, 455 + i * 22, 960, 455 + i * 22);
         }
-        rect(0, 440, 960, 3, 0x80f4da, 0);
+        rect(0, 440, 960, 3, rail, 0);
         rect(0, 447, 960, 1, 0x9aa8ee, 0, 0.4);
+        for (let i = 0; i < 12; i++) {
+          const x = i * 92 - (sim.distance % 92);
+          rect(x, 502, 47, 3, rail, 2, 0.32);
+        }
         for (let i = 0; i < 25; i++) {
           const x = (i * 67 - t * 180) % 1000,
             y = (i * 39 + t * 250) % 440;
@@ -257,20 +266,21 @@ export function createArcadeArt(scene: Phaser.Scene, kind: string) {
           if (
             (boss || e.kind === "gunner") &&
             e.fire > 0 &&
-            e.fire < 0.3 &&
+            e.fire < 0.42 &&
             y > 20
           ) {
             const radius = (boss ? 34 : 15) + e.fire * 47;
             g.lineStyle(2, 0xffc18b, 1 - e.fire * 2);
             g.strokeCircle(x, y + 18, radius);
-            const angle = Math.atan2(sim.player.y - y, sim.player.x - x);
-            g.lineStyle(1, 0xffad86, 0.6);
-            g.lineBetween(
-              x,
-              y + 19,
-              x + Math.cos(angle) * 64,
-              y + 19 + Math.sin(angle) * 64,
-            );
+            g.lineStyle(2, 0xffad86, 0.72 - e.fire);
+            for (const shot of starfallVolley(e, sim.player)) {
+              g.lineBetween(
+                shot.x,
+                shot.y,
+                shot.x + shot.vx * 0.68,
+                shot.y + shot.vy * 0.68,
+              );
+            }
           }
           if (boss) {
             poly(
@@ -392,6 +402,7 @@ export function createArcadeArt(scene: Phaser.Scene, kind: string) {
         }
       }
       if (kind === "prism-break") {
+        const backdrop = [0x7462a3, 0x3b9a9c, 0xc17788][sim.stage - 1];
         for (let i = 0; i < 11; i++) {
           g.lineStyle(1, 0x897ec9, 0.09);
           g.lineBetween(480, 80, i * 105 - 50, 540);
@@ -401,7 +412,7 @@ export function createArcadeArt(scene: Phaser.Scene, kind: string) {
           g.lineStyle(1, 0x7c97c3, 0.1);
           g.lineBetween(18, y, 942, y);
         }
-        glow(480, 150, 150, 0x655a9d);
+        glow(480, 150, 150, backdrop);
         rect(8, 54, 5, 455, 0x8785bc, 2, 0.4);
         rect(947, 54, 5, 455, 0x8785bc, 2, 0.4);
         for (const c of sim.crystals) {
@@ -457,6 +468,14 @@ export function createArcadeArt(scene: Phaser.Scene, kind: string) {
         g.fillCircle(b.x - 2, b.y - 3, 3);
         const x = sim.paddle,
           half = sim.paddleWidth / 2;
+        const impact = sim.prismReturnX;
+        if (impact !== null) {
+          const reachable = Math.abs(impact - x) < half + 8;
+          const color = reachable ? 0xaef9db : 0xffbb8c;
+          g.lineStyle(2, color, 0.75);
+          g.lineBetween(impact, 465, impact, 480);
+          g.strokeCircle(impact, 477, 8);
+        }
         rect(x - half - 4, 487, sim.paddleWidth + 8, 21, 0xb79ce2, 10, 0.17);
         rect(x - half, 490, sim.paddleWidth, 13, 0x9676c5, 6);
         rect(x - half + 5, 490, sim.paddleWidth - 10, 5, 0xd6c1f1, 3);

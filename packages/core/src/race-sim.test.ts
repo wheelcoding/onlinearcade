@@ -14,6 +14,33 @@ const ready = () => {
   s.countdown = 0;
   return s;
 };
+test("a kart drafts behind an aligned rival and gains speed from reduced drag", () => {
+  const run = (offset: number) => {
+    const s = new RaceSimulation("sunset-bay");
+    s.countdown = 0;
+    const p = trackPose(s.samples, 0.02);
+    const heading = Math.atan2(p.tx, p.tz);
+    for (const [index, car] of s.cars.entries()) {
+      const ahead = index === 1 ? 9 : 22 * index;
+      const side = index === 1 ? offset : 0;
+      Object.assign(car, {
+        x: p.x + p.tx * ahead - p.tz * side,
+        z: p.z + p.tz * ahead + p.tx * side,
+        heading,
+        speed: 20,
+        vx: p.tx * 20,
+        vz: p.tz * 20,
+      });
+    }
+    s.step({ ...idleInput(), throttle: 1 });
+    return s.player;
+  };
+  const draft = run(0);
+  const outside = run(3);
+  assert.equal(draft.drafting, true);
+  assert.equal(outside.drafting, false);
+  assert.ok(draft.speed > outside.speed);
+});
 test("real handling: A turns screen left and D turns screen right with momentum", () => {
   for (const steer of [-1, 1]) {
     const s = ready(),
