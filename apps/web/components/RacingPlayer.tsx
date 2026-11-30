@@ -112,7 +112,9 @@ export default function RacingPlayer({
     setAudio(sound);
     return () => sound?.dispose();
   }, []);
-  useEffect(() => audio?.setMuted(muted), [audio, muted]);
+  useEffect(() => {
+    audio?.setMuted(muted);
+  }, [audio, muted]);
   function storeCareer(next: typeof career) {
     setCareer(next);
     try {
