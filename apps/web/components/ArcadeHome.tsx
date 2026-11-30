@@ -75,7 +75,6 @@ const GamePlayer = dynamic(() => import("./GamePlayer"), {
   ssr: false,
   loading: LoadingGame,
 });
-const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 const partyGames = {
   boostball: "boostball",
   "party-planet": "party-planet",
@@ -86,19 +85,16 @@ const isPartyGame = (id: GameDefinition["id"]): id is keyof typeof partyGames =>
 const featured = [
   {
     id: "boostball",
-    image: "boostball-stadium.webp",
     detail: "Car soccer",
     icon: Gamepad2,
   },
   {
     id: "sunset-circuit",
-    image: "sunset-circuit.webp",
     detail: "Kart racing",
     icon: Flag,
   },
   {
     id: "cloudbound",
-    image: "cloudbound.webp",
     detail: "Sky parkour",
     icon: Footprints,
   },
@@ -255,20 +251,7 @@ function ArcadeContent() {
         </button>
       </header>
       <main id="home" className="arcade-home">
-        <section
-          className="arcade-hero"
-          data-feature={spotlight.id}
-          aria-labelledby="arcade-title"
-        >
-          <img
-            className="arcade-hero-art"
-            key={spotlight.id}
-            src={`${basePath}/art/${spotlight.image}`}
-            alt=""
-            width={1536}
-            height={1024}
-            fetchPriority="high"
-          />
+        <section className="arcade-hero" aria-labelledby="arcade-title">
           <div className="arcade-hero-copy">
             <h1 id="arcade-title">
               <span>Welcome to</span>OnlineArcade
