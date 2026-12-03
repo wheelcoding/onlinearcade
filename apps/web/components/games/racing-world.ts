@@ -1,11 +1,13 @@
 import * as T from "three";
 import {
+  CLASSIC_BOOST_PADS,
   projectToTrack,
   trackPose,
   trackLength,
   type Point3,
   type TrackDefinition,
 } from "@onlinearcade/core";
+import { addRaceLandmarks } from "./race-landmarks";
 export const PALETTES = {
   coast: {
     sky: "#d8a99c",
@@ -49,12 +51,48 @@ export const PALETTES = {
   },
 };
 /** Original procedural world assets. Repeated props share instanced geometry/materials. */
-export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
+export function createRacingWorld(
+  track: TrackDefinition,
+  samples: Point3[],
+  highDetail = false,
+) {
   const palette = PALETTES[track.biome],
     night = track.biome === "city",
     scene = new T.Scene();
   scene.background = new T.Color(palette.sky);
   scene.fog = new T.Fog(palette.fog, 130, 420);
+  const zenith = {
+    coast: "#586894",
+    alpine: "#527aab",
+    canyon: "#835870",
+    city: "#0a1023",
+  }[track.biome];
+  const sky = new T.Mesh(
+    new T.SphereGeometry(560, 28, 14),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      depthWrite: false,
+      uniforms: {
+        zenith: { value: new T.Color(zenith) },
+        horizon: { value: new T.Color(palette.sky) },
+      },
+      vertexShader: `varying vec3 skyDirection;
+        void main() {
+          skyDirection = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `varying vec3 skyDirection;
+        uniform vec3 zenith;
+        uniform vec3 horizon;
+        void main() {
+          float height = max(0.0, normalize(skyDirection).y);
+          gl_FragColor = vec4(mix(horizon, zenith, smoothstep(0.0, 0.62, height)), 1.0);
+          #include <colorspace_fragment>
+        }`,
+    }),
+  );
+  sky.renderOrder = -1;
+  scene.add(sky);
   scene.add(
     new T.HemisphereLight(
       night ? "#aac6fa" : "#ffe9c5",
@@ -67,8 +105,7 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
     night ? 1.5 : 2.8,
   );
   sun.position.set(-70, 110, 70);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.castShadow = highDetail;
   Object.assign(sun.shadow.camera, {
     left: -135,
     right: 135,
@@ -77,7 +114,7 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
     far: 350,
   });
   sun.shadow.bias = -0.0005;
-  scene.add(sun);
+  scene.add(sun, sun.target);
   const materials = new Map<string, T.MeshStandardMaterial>();
   const material = (color: string, glow = 0) => {
     const key = color + ":" + glow;
@@ -102,7 +139,7 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
   ) {
     const mesh = new T.Mesh(geometry, mat);
     mesh.position.set(x, y, z);
-    mesh.castShadow = true;
+    mesh.castShadow = highDetail;
     mesh.receiveShadow = true;
     scene.add(mesh);
     return mesh;
@@ -134,6 +171,8 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
     dummy.updateMatrix();
     batches.get(key)!.matrices.push(dummy.matrix.clone());
   }
+  const shoreline = track.sectors ? 118 : 98;
+  const lapLength = trackLength(samples);
   const groundHeight = (x: number, z: number) => {
     let y =
       Math.sin(x * 0.024) *
@@ -142,7 +181,16 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
       2;
     const road = projectToTrack(samples, x, z);
     if (road.distance < 28) y = Math.min(y, road.y - 1.4);
-    if (track.biome === "coast" && x > 110) y = -3.2;
+    if (track.biome === "coast" && x > shoreline) {
+      y = Math.min(y, -3.2 - Math.min(3, (x - shoreline) * 0.08));
+    }
+    if (track.biome === "alpine" && road.distance < 52) {
+      y = Math.max(
+        y,
+        (road.y - 3.2) * Math.max(0, 1 - road.distance / 52) - 2.5,
+      );
+      if (road.distance < 15) y = Math.min(y, road.y - 1.25);
+    }
     return y;
   };
   const at = (progress: number, offset = 0) => {
@@ -173,8 +221,8 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
     ctx.fillStyle = color;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = "900 82px Arial";
-    ctx.fillText(text.toUpperCase(), 512, 138, 940);
+    ctx.font = "900 136px Arial";
+    ctx.fillText(text.toUpperCase(), 512, 138, 930);
     const texture = new T.CanvasTexture(canvas);
     texture.colorSpace = T.SRGBColorSpace;
     const mesh = object(
@@ -189,6 +237,15 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
     const ctx = c.getContext("2d")!;
     ctx.fillStyle = palette.road;
     ctx.fillRect(0, 0, 128, 128);
+    // Two naturally worn driving lanes leave the edge markings in clear contrast.
+    const wear = ctx.createLinearGradient(0, 0, 128, 0);
+    wear.addColorStop(0, "#06080d4d");
+    wear.addColorStop(0.24, "#06080d02");
+    wear.addColorStop(0.5, "#0b0a1329");
+    wear.addColorStop(0.77, "#06080d02");
+    wear.addColorStop(1, "#06080d4d");
+    ctx.fillStyle = wear;
+    ctx.fillRect(0, 0, 128, 128);
     let seed = 72;
     for (let i = 0; i < 4500; i++) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -198,7 +255,7 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
     const texture = new T.CanvasTexture(c);
     texture.wrapS = texture.wrapT = T.RepeatWrapping;
     texture.colorSpace = T.SRGBColorSpace;
-    texture.anisotropy = 4;
+    texture.anisotropy = highDetail ? 4 : 2;
     return texture;
   }
   const roadMat = new T.MeshStandardMaterial({
@@ -206,7 +263,7 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
     roughness: night ? 0.35 : 0.9,
     side: T.DoubleSide,
   });
-  function ribbon(width: number, raise: number, mat: T.Material) {
+  function ribbon(width: number, raise: number, mat: T.Material, offset = 0) {
     const vertices: number[] = [],
       uv: number[] = [],
       indices: number[] = [],
@@ -215,11 +272,11 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
       const p = trackPose(samples, i / samples.length);
       for (const side of [-1, 1]) {
         vertices.push(
-          p.x - ((p.tz * width) / 2) * side,
+          p.x - p.tz * (offset + (width * side) / 2),
           p.y + raise,
-          p.z + ((p.tx * width) / 2) * side,
+          p.z + p.tx * (offset + (width * side) / 2),
         );
-        uv.push((side + 1) / 2, ((i / samples.length) * length) / 10);
+        uv.push((side + 1) / 2, ((i / samples.length) * lapLength) / 10);
       }
       if (i < samples.length) {
         const k = i * 2;
@@ -244,16 +301,51 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
     material(track.biome === "canyon" ? "#c59475" : "#a5aa9a"),
   );
   ribbon(track.width, 0.08, roadMat);
-  const terrain = new T.PlaneGeometry(750, 750, 70, 70);
+  const paintMat = new T.MeshBasicMaterial({
+    color: night ? "#a6d8da" : "#f3e2bf",
+    side: T.DoubleSide,
+  });
+  for (const side of [-1, 1]) {
+    ribbon(0.14, 0.099, paintMat, side * (track.width / 2 - 0.52));
+  }
+  const terrain = new T.PlaneGeometry(750, 750, 78, 78);
   terrain.rotateX(-Math.PI / 2);
   const positions = terrain.attributes.position;
+  const terrainColors = new Float32Array(positions.count * 3);
+  const terrainColor = new T.Color(),
+    baseColor = new T.Color(palette.ground);
+  const exposed = new T.Color(
+    {
+      coast: "#b99b70",
+      alpine: "#d2e1e0",
+      canyon: "#a85842",
+      city: "#161e33",
+    }[track.biome],
+  );
   for (let i = 0; i < positions.count; i++) {
     const x = positions.getX(i),
       z = positions.getZ(i);
-    positions.setY(i, groundHeight(x, z));
+    const y = groundHeight(x, z);
+    positions.setY(i, y);
+    const mottling =
+      0.5 + Math.sin(x * 0.054 + z * 0.027) * Math.cos(z * 0.047) * 0.5;
+    terrainColor
+      .copy(baseColor)
+      .lerp(
+        exposed,
+        track.biome === "alpine"
+          ? Math.min(0.92, Math.max(0, (y - 5) / 19))
+          : mottling * 0.42,
+      )
+      .multiplyScalar(0.83 + mottling * 0.26)
+      .toArray(terrainColors, i * 3);
   }
   terrain.computeVertexNormals();
-  object(terrain, material(palette.ground)).castShadow = false;
+  terrain.setAttribute("color", new T.BufferAttribute(terrainColors, 3));
+  object(
+    terrain,
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.98 }),
+  ).castShadow = false;
   const railPaths = [-1, 1].map((sign) =>
     samples.map((_, i) => {
       const p = at(i / samples.length, sign * (track.width / 2 + 2));
@@ -273,8 +365,9 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
     );
     rail.castShadow = false;
   }
-  for (let i = 0; i < 180; i++) {
-    const t = i / 180,
+  const curbCount = Math.round(lapLength / 3.1);
+  for (let i = 0; i < curbCount; i++) {
+    const t = i / curbCount,
       p = at(t);
     if (i % 2 === 0)
       prop(
@@ -292,13 +385,13 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
       const curb = at(t, side * (track.width / 2 + 0.45));
       prop(
         "box",
-        i % 2 ? palette.accent : "#8b6670",
+        i % 2 ? "#fff0d8" : night ? "#5d9da3" : "#ba6750",
         curb.x,
         curb.y + 0.12,
         curb.z,
         1,
         0.16,
-        (trackLength(samples) / 180) * 0.9,
+        (lapLength / curbCount) * 0.91,
         p.heading,
       );
       if (i % 3 === 0) {
@@ -475,22 +568,65 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
       0,
       night ? 0.5 : 0,
     );
-    if (checkpoint % 4 === 0) {
+    if (!track.sectors && checkpoint % 4 === 0) {
       const sign = label(`SECTOR ${checkpoint / 4}`, 4, 1.1, palette.accent);
       sign.position.set(p.x, p.y + 3.5, p.z);
       sign.rotation.y = p.heading + Math.PI;
     }
   }
-  for (const t of [0.18, 0.6])
-    for (let stripe = 0; stripe < 7; stripe++) {
+  for (const sector of track.sectors ?? []) {
+    if (sector.start === 0) continue;
+    const p = at(sector.start, track.width / 2 + 4.2);
+    const board = label(sector.name, 7.5, 1.8, palette.accent);
+    board.position.set(p.x, p.y + 2.35, p.z);
+    board.rotation.y = p.heading + Math.PI;
+    prop("box", "#46505c", p.x, p.y + 1.08, p.z, 0.2, 2.16, 0.24);
+  }
+  let lastBoard = -lapLength;
+  const turnOver = (distance: number) => {
+    const before = trackPose(samples, (distance - 6) / lapLength);
+    const after = trackPose(samples, (distance + 6) / lapLength);
+    return Math.atan2(
+      before.tx * after.tz - before.tz * after.tx,
+      before.tx * after.tx + before.tz * after.tz,
+    );
+  };
+  for (let distance = 30; distance < lapLength - 12; distance += 4) {
+    if (distance - lastBoard < 37) continue;
+    const turn = turnOver(distance);
+    const sharpness = Math.abs(turn);
+    if (
+      sharpness < 0.26 ||
+      sharpness < Math.abs(turnOver(distance - 4)) ||
+      sharpness <= Math.abs(turnOver(distance + 4))
+    )
+      continue;
+    const p = at(
+      (distance - 11) / lapLength,
+      -Math.sign(turn) * (track.width / 2 + 3.8),
+    );
+    const board = label(
+      turn > 0 ? "❮ ❮" : "❯ ❯",
+      3.6,
+      1.1,
+      "#fff2d4",
+      "#543b32",
+    );
+    board.position.set(p.x, p.y + 1.7, p.z);
+    board.rotation.y = p.heading + Math.PI;
+    prop("box", "#596577", p.x, p.y + 0.65, p.z, 0.18, 1.3, 0.18);
+    lastBoard = distance;
+  }
+  for (const t of track.boostPads ?? CLASSIC_BOOST_PADS)
+    for (let stripe = -3; stripe <= 3; stripe++) {
       const p = at(t + stripe * 0.0018);
       prop(
         "box",
-        palette.accent,
+        night ? "#8af5f0" : "#f8be65",
         p.x,
         p.y + 0.14,
         p.z,
-        track.width * 0.7,
+        track.width * 0.86,
         0.04,
         0.5,
         p.heading,
@@ -499,21 +635,23 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
       );
     }
   // Theme-specific props are deterministic and stay clear of every road segment.
+  const landmarks = addRaceLandmarks(scene, track, samples, groundHeight);
   let seed = track.id.length * 191;
   const random = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  for (let i = 0; i < 240; i++) {
+  for (let i = 0; i < (highDetail ? 200 : 142); i++) {
     const x = (random() - 0.5) * 410,
       z = (random() - 0.5) * 360,
       p = projectToTrack(samples, x, z);
     if (
-      p.distance < track.width / 2 + 9 ||
+      p.distance < track.width / 2 + 19 ||
+      landmarks.some((l) => Math.hypot(x - l.x, z - l.z) < l.radius + 5) ||
       (Math.abs(x) < 8 && Math.abs(z) < 8)
     )
       continue;
-    if (track.biome === "coast" && x > 105) continue;
+    if (track.biome === "coast" && x > shoreline - 2) continue;
     const h = 4 + random() * 8,
       base = groundHeight(x, z);
     if (track.biome === "alpine") {
@@ -618,7 +756,7 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
         0.5,
         width + 0.5,
       );
-      for (let row = 1; row < height / 3; row++)
+      for (let row = 1; row < height / (highDetail ? 3 : 4.4); row++)
         for (let col = 0; col < 3; col++)
           if (random() > 0.35)
             prop(
@@ -666,15 +804,41 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
   }
   const moving: T.Object3D[] = [];
   if (track.biome === "coast") {
+    const waveTile = document.createElement("canvas");
+    waveTile.width = waveTile.height = 128;
+    const waves = waveTile.getContext("2d")!;
+    waves.fillStyle = "#527f8b";
+    waves.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 46; i++) {
+      const x = (i * 91) % 128,
+        z = (i * 73) % 128,
+        width = 5 + ((i * 7) % 24);
+      waves.strokeStyle = i % 5 === 0 ? "#b6d9cf68" : "#9fcdc743";
+      for (const offset of [0, -128]) {
+        waves.beginPath();
+        waves.moveTo(x + offset, z);
+        waves.quadraticCurveTo(
+          x + offset + width * 0.5,
+          z - 1.8,
+          x + offset + width,
+          z,
+        );
+        waves.stroke();
+      }
+    }
+    const waveMap = new T.CanvasTexture(waveTile);
+    waveMap.colorSpace = T.SRGBColorSpace;
+    waveMap.wrapS = waveMap.wrapT = T.RepeatWrapping;
+    waveMap.repeat.set(18, 30);
     const water = object(
       new T.PlaneGeometry(500, 900),
       new T.MeshStandardMaterial({
-        color: "#638f9e",
-        metalness: 0.45,
-        roughness: 0.3,
+        map: waveMap,
+        metalness: 0.12,
+        roughness: 0.48,
       }),
-      360,
-      -1.9,
+      shoreline + 250,
+      -1.65,
       0,
     );
     water.rotation.x = -Math.PI / 2;
@@ -702,66 +866,6 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
       scene.add(boat);
       moving.push(boat);
     }
-    prop("cylinder", "#a29480", 120, -2, 80, 15, 2, 15);
-    prop("cylinder", "#e6ddc7", 120, 12, 80, 5, 26, 5);
-    for (let i = 0; i < 4; i++)
-      prop(
-        "cylinder",
-        i % 2 ? "#d58173" : "#e6ddc7",
-        120,
-        4 + i * 5,
-        80,
-        5.05,
-        2.5,
-        5.05,
-      );
-    prop("cone", "#49576a", 120, 27, 80, 7, 5, 7);
-    prop("sphere", "#ffdf9e", 120, 24, 80, 2, 2, 2, 0, 0, 1);
-  }
-  if (track.biome === "alpine") {
-    for (const t of [0.27, 0.29, 0.31, 0.33]) {
-      const p = at(t);
-      const arch = object(
-        new T.TorusGeometry(track.width / 2 + 2, 0.65, 8, 24, Math.PI),
-        material("#8d9f9f"),
-        p.x,
-        p.y + 0.25,
-        p.z,
-      );
-      arch.rotation.y = p.heading;
-      prop(
-        "box",
-        "#7d8f8e",
-        p.x - p.tz * (track.width / 2 + 2),
-        p.y + 2,
-        p.z + p.tx * (track.width / 2 + 2),
-        1,
-        4,
-        1,
-      );
-    }
-    const p = at(0.48, 28);
-    prop("box", "#a17e69", p.x, 3, p.z, 13, 7, 11, p.heading);
-    prop("cone", "#4e6671", p.x, 8, p.z, 10, 5, 10, p.heading + Math.PI / 4);
-  }
-  if (track.biome === "canyon") {
-    const p = at(0.63, 33);
-    for (const side of [-1, 1])
-      prop("box", "#aa604c", p.x + side * 12, 9, p.z, 5, 22, 8);
-    prop("box", "#b37554", p.x, 19, p.z, 29, 5, 8);
-    for (let i = 0; i < 8; i++) {
-      const q = at(0.64 + i * 0.008, track.width / 2 + 6);
-      prop(
-        "sphere",
-        "#c58c61",
-        q.x,
-        q.y + 1.2,
-        q.z,
-        3 + (i % 3),
-        3,
-        3 + (i % 3),
-      );
-    }
   }
   if (night) {
     for (let i = 0; i < 16; i++) {
@@ -780,53 +884,7 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
         0,
         1.8,
       );
-      if (i % 4 === 0) {
-        const light = new T.PointLight("#93e3df", 35, 28, 2);
-        light.position.set(p.x, p.y + 6, p.z);
-        scene.add(light);
-      }
     }
-    for (const t of [0.4, 0.41, 0.42, 0.43, 0.44]) {
-      const p = at(t);
-      const arch = object(
-        new T.TorusGeometry(track.width / 2 + 1, 0.13, 6, 28, Math.PI),
-        material("#bda2fb", 2),
-        p.x,
-        p.y + 0.3,
-        p.z,
-      );
-      arch.rotation.y = p.heading;
-    }
-    for (let i = 0; i < 12; i++) {
-      const p = at(0.69 + i * 0.006, 25 + (i % 3) * 5);
-      prop(
-        "box",
-        i % 2 ? "#836483" : "#456d7e",
-        p.x,
-        1 + (i % 3) * 2.7,
-        p.z,
-        4,
-        2.6,
-        9,
-        p.heading,
-      );
-      for (let line = 0; line < 5; line++)
-        prop(
-          "box",
-          "#9da5ae",
-          p.x - p.tz * 2.03,
-          p.y + 1,
-          p.z + p.tx * 2.03,
-          0.08,
-          2,
-          0.12,
-          p.heading,
-        );
-    }
-    const crane = at(0.72, 48);
-    prop("box", "#d3a983", crane.x, 15, crane.z, 1.1, 32, 1.1);
-    prop("box", "#d3a983", crane.x + 10, 30, crane.z, 35, 1, 1);
-    prop("cylinder", "#8a9aaf", crane.x + 24, 22, crane.z, 0.08, 15, 0.08);
   }
   const orb = object(
     new T.SphereGeometry(night ? 10 : 14, 24, 16),
@@ -851,7 +909,7 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
       batch.matrices.length,
     );
     batch.matrices.forEach((matrix, i) => instanced.setMatrixAt(i, matrix));
-    instanced.castShadow = batch.shape !== "sphere";
+    instanced.castShadow = highDetail && batch.shape !== "sphere";
     instanced.receiveShadow = true;
     scene.add(instanced);
   }
@@ -869,7 +927,12 @@ export function createRacingWorld(track: TrackDefinition, samples: Point3[]) {
     sun,
     gate,
     palette,
-    update: (time: number) => {
+    update: (time: number, cameraPosition: T.Vector3) => {
+      sky.position.copy(cameraPosition);
+      if (highDetail) {
+        sun.target.position.set(cameraPosition.x, 0, cameraPosition.z);
+        sun.position.set(cameraPosition.x - 70, 110, cameraPosition.z + 70);
+      }
       moving.forEach((boat, i) => {
         boat.position.y = -1.7 + Math.sin(time + i) * 0.15;
         boat.rotation.z = Math.sin(time * 0.6 + i) * 0.025;

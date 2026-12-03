@@ -7,13 +7,14 @@ import {
   cornerSpeed,
   HANDLING_VERSION,
   type TrackId,
+  type TrackLayout,
   type TourResult,
   type RaceMode,
   type RaceDifficulty,
   type GhostFrame,
 } from "@onlinearcade/core";
 import type { EngineProps } from "./PhaserArcade";
-import { createRaceView } from "./race-renderer";
+import { createRaceView, type RaceQuality } from "./race-renderer";
 import type { RaceView } from "./race-canvas";
 import type { Replay } from "../../lib/racing-career";
 import { isGameInput } from "../PlayScreen";
@@ -27,6 +28,7 @@ export type RaceHud = {
   lastLapMs: number;
   boost: number;
   progress: number;
+  sector: string;
   x: number;
   z: number;
   countdown: number;
@@ -57,19 +59,21 @@ export type RaceHud = {
 };
 type Props = EngineProps<{ score: number; detail: string; ended: boolean }> & {
   trackId?: TrackId;
+  layout: TrackLayout;
   mode: RaceMode;
   difficulty: RaceDifficulty;
   paint: string;
   onTourFinish: (outcome: TourResult, replay: Replay | null) => void;
   onRaceHud: (hud: RaceHud) => void;
   onPauseRequest: (toggle?: boolean) => void;
-  quality: "balanced" | "high";
+  quality: RaceQuality;
   ghostReplay: Replay | null;
   racingLine: boolean;
   audio: RaceAudio | null;
 };
 export default function KartCircuit({
   trackId = "sunset-bay",
+  layout,
   mode,
   difficulty,
   paint,
@@ -111,7 +115,14 @@ export default function KartCircuit({
   useEffect(() => {
     if (!mount.current) return;
     const target = mount.current;
-    let sim = new RaceSimulation(trackId, mode, difficulty, paint),
+    let sim = new RaceSimulation(
+        trackId,
+        mode,
+        difficulty,
+        paint,
+        undefined,
+        layout,
+      ),
       view: RaceView;
     try {
       view = createRaceView(target, sim, quality);
@@ -149,9 +160,13 @@ export default function KartCircuit({
       hudAt = now;
       const p = sim.player,
         speed = Math.abs(p.speed),
-        bestLap = p.lapTimes.length ? Math.min(...p.lapTimes) : 0;
+        bestLap = p.lapTimes.length ? Math.min(...p.lapTimes) : 0,
+        sectorProgress = p.raceProgress < 0 ? 0 : p.progress;
       callbacks.current.onRaceHud({
         speed: Math.round(speed * 3.6),
+        sector:
+          sim.track.sectors?.findLast((sector) => sectorProgress >= sector.start)
+            ?.name ?? "",
         lap: Math.min(3, p.laps + 1),
         elapsedMs: Math.round((sim.time + p.penalty) * 1000),
         lapMs: Math.round((sim.time + p.penalty - p.lapStart) * 1000),
@@ -206,7 +221,14 @@ export default function KartCircuit({
         });
     };
     const reset = () => {
-      sim = new RaceSimulation(trackId, mode, difficulty, paint);
+      sim = new RaceSimulation(
+        trackId,
+        mode,
+        difficulty,
+        paint,
+        undefined,
+        layout,
+      );
       reported = false;
       trace = [];
       nextTrace = 0.1;
@@ -331,7 +353,7 @@ export default function KartCircuit({
                 }
               : null;
           callbacks.current.onTourFinish(sim.outcome, ghost);
-          if (mode === "time-trial")
+          if (mode === "time-trial" && layout === "classic")
             callbacks.current.onScore(sim.outcome.result.score);
           callbacks.current.onHud({
             score: sim.outcome.result.score,
@@ -365,7 +387,7 @@ export default function KartCircuit({
       view.dispose();
       control.current = null;
     };
-  }, [trackId, mode, difficulty, paint, quality, control]);
+  }, [trackId, layout, mode, difficulty, paint, quality, control]);
   return (
     <div
       className="canvas-wrap engine-canvas kart-canvas"

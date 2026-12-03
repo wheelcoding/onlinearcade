@@ -5,7 +5,9 @@ export const TRACK_IDS = [
   "midnight-harbor",
 ] as const;
 export type TrackId = (typeof TRACK_IDS)[number];
+export type TrackLayout = "classic" | "tour";
 export type Point3 = { x: number; y: number; z: number };
+export type TrackSector = { name: string; start: number };
 export type TrackDefinition = {
   id: TrackId;
   name: string;
@@ -14,9 +16,13 @@ export type TrackDefinition = {
   biome: "coast" | "alpine" | "canyon" | "city";
   width: number;
   targetSeconds: number;
+  sectors?: readonly TrackSector[];
+  boostPads?: readonly number[];
   points: readonly (readonly [number, number, number])[];
 };
 export const RACING_RULES_VERSION = 2;
+export const TOUR_RACING_RULES_VERSION = 3;
+export const CLASSIC_BOOST_PADS = [0.18, 0.6] as const;
 export const TRACKS: readonly TrackDefinition[] = [
   {
     id: "sunset-bay",
@@ -104,7 +110,137 @@ export const TRACKS: readonly TrackDefinition[] = [
     ],
   },
 ];
-export const getTrack = (id: TrackId) => TRACKS.find((t) => t.id === id)!;
+const TOUR_ROUTES: Record<
+  TrackId,
+  Pick<
+    TrackDefinition,
+    "subtitle" | "width" | "targetSeconds" | "points" | "sectors" | "boostPads"
+  >
+> = {
+  "sunset-bay": {
+    subtitle:
+      "Sweep around the cove, climb above the cliffs and cross the tidal causeway.",
+    width: 18,
+    targetSeconds: 90,
+    boostPads: [0.075, 0.32, 0.78],
+    sectors: [
+      { name: "Coast Road", start: 0 },
+      { name: "Lighthouse Climb", start: 0.31 },
+      { name: "Tidal Causeway", start: 0.68 },
+    ],
+    points: [
+      [105, 0, -20],
+      [108, 0, 33],
+      [91, 1, 77],
+      [46, 2, 101],
+      [-8, 3, 97],
+      [-53, 5, 66],
+      [-112, 8, 74],
+      [-145, 8, 30],
+      [-126, 6, -25],
+      [-81, 3, -61],
+      [-27, 0, -71],
+      [22, 0, -50],
+      [66, 0, -70],
+      [105, 0, -62],
+    ],
+  },
+  "alpine-pass": {
+    subtitle:
+      "Climb the snow line, turn below the summit and descend across the viaduct.",
+    width: 16,
+    targetSeconds: 108,
+    boostPads: [0.055, 0.47, 0.76],
+    sectors: [
+      { name: "Pine Ascent", start: 0 },
+      { name: "Summit Switchback", start: 0.28 },
+      { name: "Valley Viaduct", start: 0.63 },
+    ],
+    points: [
+      [90, 2, -18],
+      [93, 7, 39],
+      [68, 17, 87],
+      [7, 29, 109],
+      [-51, 31, 83],
+      [-74, 27, 41],
+      [-46, 21, 8],
+      [-77, 19, -30],
+      [-129, 17, -24],
+      [-161, 14, -66],
+      [-127, 9, -115],
+      [-58, 3, -117],
+      [11, 1, -88],
+      [68, 1, -105],
+      [96, 1, -81],
+    ],
+  },
+  "ember-canyon": {
+    subtitle:
+      "Drop into the wash, weave between the mesas and climb to the rim.",
+    width: 16,
+    targetSeconds: 112,
+    boostPads: [0.07, 0.32, 0.725],
+    sectors: [
+      { name: "Cinder Wash", start: 0 },
+      { name: "Twin Mesas", start: 0.26 },
+      { name: "Rim Run", start: 0.64 },
+    ],
+    points: [
+      [117, 4, -15],
+      [116, 2, 42],
+      [86, 0, 88],
+      [39, 2, 97],
+      [15, 8, 49],
+      [-18, 12, 28],
+      [-56, 15, 79],
+      [-109, 13, 84],
+      [-147, 9, 46],
+      [-152, 4, -20],
+      [-127, 0, -72],
+      [-72, 3, -97],
+      [-22, 10, -68],
+      [28, 15, -74],
+      [69, 12, -107],
+      [111, 7, -74],
+    ],
+  },
+  "midnight-harbor": {
+    subtitle:
+      "Race the waterfront straight, climb the flyover and thread the dockside chicane.",
+    width: 17,
+    targetSeconds: 106,
+    boostPads: [0.07, 0.28, 0.75],
+    sectors: [
+      { name: "Quayside Straight", start: 0 },
+      { name: "Skyline Flyover", start: 0.26 },
+      { name: "Container Chicane", start: 0.63 },
+    ],
+    points: [
+      [116, 2, -24],
+      [116, 2, 40],
+      [112, 3, 85],
+      [68, 6, 105],
+      [2, 14, 106],
+      [-65, 19, 89],
+      [-96, 18, 51],
+      [-70, 12, 3],
+      [-105, 6, -32],
+      [-112, 2, -82],
+      [-68, 2, -112],
+      [-17, 2, -97],
+      [18, 2, -54],
+      [52, 2, -59],
+      [77, 2, -101],
+      [111, 2, -86],
+    ],
+  },
+};
+export const TOUR_TRACKS: readonly TrackDefinition[] = TRACKS.map((track) => ({
+  ...track,
+  ...TOUR_ROUTES[track.id],
+}));
+export const getTrack = (id: TrackId, layout: TrackLayout = "classic") =>
+  (layout === "tour" ? TOUR_TRACKS : TRACKS).find((track) => track.id === id)!;
 export function sampleTrack(track: TrackDefinition, count = 360): Point3[] {
   const dense: Point3[] = [];
   const p = track.points,
@@ -237,7 +373,7 @@ export function steerHeading(
 }
 export type RaceResult = {
   trackId: TrackId;
-  rulesVersion: 2;
+  rulesVersion: typeof RACING_RULES_VERSION | typeof TOUR_RACING_RULES_VERSION;
   durationMs: number;
   bestLapMs: number;
   score: number;
@@ -274,7 +410,8 @@ export function saveRaceResult(
 ): RaceRecords {
   if (
     !TRACK_IDS.includes(result.trackId) ||
-    result.rulesVersion !== 2 ||
+    (result.rulesVersion !== RACING_RULES_VERSION &&
+      result.rulesVersion !== TOUR_RACING_RULES_VERSION) ||
     ![result.durationMs, result.bestLapMs, result.score].every(
       (n) => Number.isSafeInteger(n) && n > 0,
     ) ||

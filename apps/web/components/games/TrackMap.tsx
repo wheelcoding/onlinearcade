@@ -1,5 +1,10 @@
 import { useMemo } from "react";
-import { sampleTrack, type TrackDefinition } from "@onlinearcade/core";
+import {
+  CLASSIC_BOOST_PADS,
+  sampleTrack,
+  trackPose,
+  type TrackDefinition,
+} from "@onlinearcade/core";
 const colors = {
   coast: "#ffd29b",
   alpine: "#b9e2da",
@@ -17,7 +22,7 @@ export default function TrackMap({
   small?: boolean;
   rivals?: { id: number; x: number; z: number; color: string }[];
 }) {
-  const { start, viewBox, path } = useMemo(() => {
+  const { start, viewBox, path, pads } = useMemo(() => {
     const samples = sampleTrack(track, 180),
       xs = samples.map((p) => p.x),
       zs = samples.map((p) => p.z),
@@ -33,6 +38,9 @@ export default function TrackMap({
       start: samples[0],
       viewBox: [minX, minZ, width, height].join(" "),
       path,
+      pads: (track.boostPads ?? CLASSIC_BOOST_PADS).map((progress) =>
+        trackPose(samples, progress),
+      ),
     };
   }, [track]);
   return (
@@ -40,7 +48,7 @@ export default function TrackMap({
       className={small ? "track-map compact" : "track-map"}
       viewBox={viewBox}
       role="img"
-      aria-label={`${track.name} course map${position ? ", live position" : ""}`}
+      aria-label={`${track.name} course map with boost strips${position ? " and live positions" : ""}`}
     >
       <path
         d={path}
@@ -72,6 +80,20 @@ export default function TrackMap({
         stroke="#24334a"
         strokeWidth="2"
       />
+      {pads.map((pad) => (
+        <rect
+          key={pad.x}
+          x={pad.x - 3.75}
+          y={pad.z - 3.75}
+          width="7.5"
+          height="7.5"
+          rx="1.5"
+          transform={`rotate(45 ${pad.x} ${pad.z})`}
+          fill="#d3ffbb"
+          stroke="#223347"
+          strokeWidth="1.5"
+        />
+      ))}
       {rivals.map((c) => (
         <circle
           key={c.id}

@@ -7,6 +7,8 @@ import {
   ghostPose,
   ghostDelta,
   TRACKS,
+  TOUR_TRACKS,
+  getTrack,
   trackPose,
 } from "./index";
 const ready = () => {
@@ -137,6 +139,72 @@ test("AI pace is driven by genuine different speed targets, without teleporting"
   });
   assert.ok(times[0] > times[1] + 5);
   assert.ok(times[1] > times[2] + 3);
+});
+test("Tour layouts support clean Grand Prix finishes and attainable Time Trial golds", () => {
+  for (const track of TOUR_TRACKS) {
+    for (const mode of ["grand-prix", "time-trial"] as const) {
+      const sim = new RaceSimulation(
+        track.id,
+        mode,
+        "expert",
+        undefined,
+        undefined,
+        "tour",
+      );
+      for (let i = 0; i < 60 * 120 && !sim.finished; i++)
+        sim.step(sim.aiInput(sim.player));
+      assert.ok(sim.finished, track.name);
+      assert.equal(sim.outcome?.result.rulesVersion, 3);
+      assert.equal(sim.outcome.lapTimes.length, 3);
+      assert.ok(
+        sim.cars.every((car) => car.collisions === 0 && car.raceProgress > 2.8),
+      );
+      if (mode === "time-trial") assert.equal(sim.outcome.medal, 3, track.name);
+    }
+  }
+});
+test("online sessions use authoritative classic positions regardless of the requested solo layout", () => {
+  const classic = new RaceSimulation("midnight-harbor");
+  const online = new RaceSimulation(
+    "midnight-harbor",
+    "grand-prix",
+    "club",
+    undefined,
+    [
+      { name: "A", color: "#ff0000" },
+      { name: "B", color: "#00ff00" },
+    ],
+    "tour",
+  );
+  assert.equal(online.layout, "classic");
+  assert.equal(online.track, getTrack("midnight-harbor"));
+  assert.deepEqual(online.samples, classic.samples);
+});
+test("Tour strips boost karts moving forward across the painted section", () => {
+  const driveOverPad = (side: number, direction: number) => {
+    const sim = new RaceSimulation(
+      "sunset-bay",
+      "time-trial",
+      "rookie",
+      undefined,
+      undefined,
+      "tour",
+    );
+    sim.countdown = 0;
+    const p = trackPose(sim.samples, sim.track.boostPads![0]);
+    Object.assign(sim.player, {
+      x: p.x - p.tz * side,
+      z: p.z + p.tx * side,
+      vx: p.tx * 16 * direction,
+      vz: p.tz * 16 * direction,
+      heading: Math.atan2(p.tx * direction, p.tz * direction),
+    });
+    sim.step(idleInput());
+    return sim.takeEvents().some((event) => event.type === "pad");
+  };
+  assert.equal(driveOverPad(0, 1), true);
+  assert.equal(driveOverPad(0, -1), false);
+  assert.equal(driveOverPad(8.4, 1), false);
 });
 test("recovery adds a penalty, cancels drift and cannot grant a lap or run during countdown", () => {
   const s = ready();
