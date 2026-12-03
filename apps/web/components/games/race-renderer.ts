@@ -10,6 +10,51 @@ import {
 } from "@onlinearcade/core";
 import { createRacingWorld } from "./racing-world";
 import { createCanvasRace, type RaceView } from "./race-canvas";
+export type RaceQuality = "balanced" | "high" | "lightweight";
+
+function chassisGeometry() {
+  const positions: number[] = [],
+    faces: number[] = [];
+  // Cross-sections taper from the sidepods to the nose.
+  const sections = [
+    [-1.58, 0.79, 0.71],
+    [-0.98, 0.98, 0.84],
+    [0.12, 0.94, 0.88],
+    [0.96, 0.58, 0.7],
+    [1.64, 0.44, 0.43],
+  ];
+  sections.forEach(([z, w, top], i) => {
+    positions.push(
+      -w,
+      0.29,
+      z,
+      w,
+      0.29,
+      z,
+      w * 0.88,
+      top,
+      z,
+      -w * 0.88,
+      top,
+      z,
+    );
+    if (i === 0) return;
+    for (let side = 0; side < 4; side++) {
+      const a = (i - 1) * 4 + side,
+        b = (i - 1) * 4 + ((side + 1) % 4);
+      faces.push(a, b, a + 4, b, b + 4, a + 4);
+    }
+  });
+  faces.push(0, 3, 2, 0, 2, 1, 16, 17, 18, 16, 18, 19);
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(faces);
+  const flat = geometry.toNonIndexed();
+  geometry.dispose();
+  flat.computeVertexNormals();
+  return flat;
+}
+
 function buildKart(color: string, ghost = false) {
   const group = new T.Group(),
     wheels: { pivot: T.Group; tire: T.Mesh; front: boolean }[] = [];
@@ -23,9 +68,9 @@ function buildKart(color: string, ghost = false) {
       depthWrite: !ghost,
     });
   const body = material(color, 0.35),
-    rubber = material("#19232e"),
-    trim = material("#f5e0b8", 0.4),
-    glass = material("#294a5a", 0.65);
+    rubber = material("#161c24"),
+    trim = material("#f4e9d2", 0.4),
+    seat = material("#283540", 0.25);
   const part = (
     geo: T.BufferGeometry,
     mat: T.Material,
@@ -39,30 +84,28 @@ function buildKart(color: string, ghost = false) {
     group.add(mesh);
     return mesh;
   };
-  part(new T.BoxGeometry(1.85, 0.4, 3.2), body, 0, 0.65, 0);
-  part(new T.BoxGeometry(1.2, 0.6, 1.15), glass, 0, 1.12, -0.1);
-  part(new T.BoxGeometry(1.05, 0.08, 0.95), trim, 0, 0.88, 0.95);
-  part(new T.BoxGeometry(2.1, 0.14, 0.5), trim, 0, 1.08, -1.5);
-  part(new T.BoxGeometry(2.05, 0.15, 0.25), rubber, 0, 0.4, 1.72);
-  for (const x of [-0.7, 0.7]) {
-    part(new T.BoxGeometry(0.1, 0.4, 0.17), body, x, 0.93, -1.5);
-    part(new T.BoxGeometry(0.35, 0.12, 0.06), trim, x, 0.75, 1.62);
-  }
+  part(chassisGeometry(), body, 0, 0, 0);
+  part(new T.BoxGeometry(0.86, 0.18, 1), seat, 0, 0.86, -0.29);
+  part(new T.BoxGeometry(0.21, 0.055, 1.16), trim, 0, 0.66, 1.06).rotation.x =
+    0.27;
+  part(new T.BoxGeometry(2.12, 0.12, 0.47), body, 0, 1.18, -1.51);
+  part(new T.BoxGeometry(2, 0.1, 0.37), seat, 0, 0.29, 1.51);
+  part(new T.BoxGeometry(0.83, 0.45, 0.27), seat, 0, 0.93, -1.28);
+  part(new T.SphereGeometry(0.32, 12, 8), trim, 0, 1.33, -0.48);
+  part(new T.BoxGeometry(0.52, 0.17, 0.13), seat, 0, 1.33, -0.205);
+  const tireGeo = new T.CylinderGeometry(0.43, 0.43, 0.38, 14).rotateZ(
+      Math.PI / 2,
+    ),
+    hubGeo = new T.CylinderGeometry(0.22, 0.22, 0.39, 8).rotateZ(Math.PI / 2);
   for (const x of [-1.04, 1.04])
     for (const z of [-1, 1]) {
       const pivot = new T.Group();
       pivot.position.set(x, 0.44, z);
       group.add(pivot);
-      const tire = new T.Mesh(
-        new T.CylinderGeometry(0.43, 0.43, 0.4, 12),
-        rubber,
-      );
-      tire.rotation.z = Math.PI / 2;
+      const tire = new T.Mesh(tireGeo, rubber);
       tire.castShadow = !ghost;
       pivot.add(tire);
-      const hub = new T.Mesh(new T.CylinderGeometry(0.18, 0.18, 0.42, 8), trim);
-      hub.rotation.z = Math.PI / 2;
-      pivot.add(hub);
+      tire.add(new T.Mesh(hubGeo, trim));
       wheels.push({ pivot, tire, front: z > 0 });
     }
   const tail = part(
@@ -96,31 +139,27 @@ function buildKart(color: string, ghost = false) {
 export function createRaceView(
   target: HTMLElement,
   sim: RaceSimulation,
-  quality: "balanced" | "high",
+  quality: RaceQuality,
 ): RaceView {
+  if (quality === "lightweight") return createCanvasRace(target, sim);
+  const high = quality === "high";
   let renderer: T.WebGLRenderer;
   try {
     renderer = new T.WebGLRenderer({
-      antialias: true,
-      powerPreference: "high-performance",
+      antialias: high,
+      powerPreference: high ? "high-performance" : "default",
     });
   } catch {
     return createCanvasRace(target, sim);
   }
-  renderer.setPixelRatio(
-    Math.min(devicePixelRatio, quality === "high" ? 1.8 : 1.25),
-  );
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = high;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.18;
   target.appendChild(renderer.domElement);
-  const world = createRacingWorld(sim.track, sim.samples),
+  const world = createRacingWorld(sim.track, sim.samples, high),
     { scene } = world;
-  world.sun.shadow.mapSize.set(
-    quality === "high" ? 2048 : 1024,
-    quality === "high" ? 2048 : 1024,
-  );
+  world.sun.shadow.mapSize.set(1536, 1536);
   world.gate.visible = false;
   const atmosphere = createRaceAtmosphere(scene, sim.track.biome);
   const camera = new T.PerspectiveCamera(66, 16 / 9, 0.1, 650),
@@ -131,12 +170,12 @@ export function createRaceView(
   models.forEach((m) => scene.add(m.group));
   scene.add(ghost.group);
   ghost.group.visible = false;
-  if (sim.track.biome === "city") {
+  if (high && sim.track.biome === "city") {
     const light = new T.SpotLight("#e5f6db", 50, 35, Math.PI / 5, 0.6, 1.4);
     light.position.set(0, 1.1, 1.7);
     const aim = new T.Object3D();
     aim.position.set(0, 0.1, 14);
-    models[0].group.add(aim, light);
+    models[sim.playerId].group.add(aim, light);
     light.target = aim;
   }
   const arrowGeometry = new T.BufferGeometry();
@@ -206,11 +245,44 @@ export function createRaceView(
   let sparkIndex = 0;
   const safeColor = new T.Color("#9bd9bd"),
     brakeColor = new T.Color("#ee9d7e");
+  const contact = new T.InstancedMesh(
+    new T.PlaneGeometry(4.2, 5.25).rotateX(-Math.PI / 2),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `varying vec2 corner;
+        void main() {
+          corner = uv * 2.0 - 1.0;
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `varying vec2 corner;
+        void main() {
+          float fade = 1.0 - smoothstep(0.15, 1.0, dot(corner, corner));
+          gl_FragColor = vec4(0.035, 0.04, 0.05, fade * 0.64);
+        }`,
+    }),
+    sim.cars.length,
+  );
+  contact.frustumCulled = false;
+  contact.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  scene.add(contact);
   const dummy = new T.Object3D();
+  let resolution = 1,
+    workloadTime = 0,
+    frameAverage = 1 / 60;
   const resize = () => {
     const w = target.clientWidth,
       h = target.clientHeight;
     if (!w || !h) return;
+    const budget = high ? 2_450_000 : 1_250_000;
+    renderer.setPixelRatio(
+      resolution *
+        Math.min(
+          devicePixelRatio,
+          high ? 1.5 : 1.05,
+          Math.sqrt(budget / (w * h)),
+        ),
+    );
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -227,12 +299,23 @@ export function createRaceView(
     mode: "3d",
     resize,
     draw: (state, dt, replay, racingLine) => {
+      if (!high && dt > 0) {
+        frameAverage += (dt - frameAverage) * (1 - Math.exp(-dt * 1.8));
+        workloadTime += dt;
+        if (workloadTime > 2.4 && frameAverage > 0.031 && resolution > 0.68) {
+          resolution = Math.max(0.68, resolution * 0.86);
+          workloadTime = 0;
+          resize();
+        }
+      }
       const player = state.player;
+      let playerRoad = start;
       for (let i = 0; i < state.cars.length; i++) {
         const car = state.cars[i],
           m = models[i],
           road = projectToTrack(state.samples, car.x, car.z);
         m.group.position.set(car.x, road.y + 0.05, car.z);
+        if (i === state.playerId) playerRoad = road;
         m.group.rotation.set(
           -Math.atan(
             road.slope * Math.cos(car.heading - Math.atan2(road.tx, road.tz)),
@@ -240,6 +323,11 @@ export function createRaceView(
           car.heading,
           car.steer * Math.min(Math.abs(car.speed) * 0.002, 0.07),
         );
+        dummy.position.set(car.x, road.y + 0.11, car.z);
+        dummy.rotation.copy(m.group.rotation);
+        dummy.rotation.z = 0;
+        dummy.updateMatrix();
+        contact.setMatrixAt(i, dummy.matrix);
         m.tail.visible = car.lastInput.brake > 0.1;
         m.flame.visible = car.boosting || car.turbo > 0;
         m.flame.scale.y = 0.8 + Math.sin(state.tick * 0.8) * 0.2;
@@ -248,6 +336,7 @@ export function createRaceView(
           if (wheel.front) wheel.pivot.rotation.y = -car.steer * 0.4;
         }
       }
+      contact.instanceMatrix.needsUpdate = true;
       const pose = replay
         ? ghostPose(replay, state.time + player.penalty)
         : null;
@@ -301,7 +390,7 @@ export function createRaceView(
         player.driftCharge > 0.3 &&
         lastTick !== state.tick
       ) {
-        const y = projectToTrack(state.samples, player.x, player.z).y;
+        const y = playerRoad.y;
         for (const side of [-1, 1]) {
           const i = sparkIndex,
             j = i * 3;
@@ -336,7 +425,7 @@ export function createRaceView(
       if (lastTick !== state.tick) {
         lastTick = state.tick;
         if (player.drifting) {
-          const road = projectToTrack(state.samples, player.x, player.z),
+          const road = playerRoad,
             positions = [-1, 1].map((side) => ({
               x:
                 player.x -
@@ -363,7 +452,7 @@ export function createRaceView(
           skidGeometry.setDrawRange(0, skidCount * 2);
         } else lastSkid = null;
       }
-      const road = projectToTrack(state.samples, player.x, player.z),
+      const road = playerRoad,
         v = Math.hypot(player.vx, player.vz),
         direction = v > 5 ? Math.atan2(player.vx, player.vz) : player.heading;
       cameraYaw +=
@@ -396,7 +485,7 @@ export function createRaceView(
         camera.updateProjectionMatrix();
       }
       atmosphere.update(state.time, player.x, road.y, player.z);
-      world.update(state.time);
+      world.update(state.time, camera.position);
       renderer.render(scene, camera);
     },
     dispose: () => {

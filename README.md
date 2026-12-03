@@ -25,7 +25,11 @@ Choose **Play** to start a game in a full-screen view. Use the X button or Escap
 
 Tap a card's heart to save it in **Favorites**. The browser remembers favorites, recently played games, and the sound setting.
 
-Sunset Circuit opens a quick race on Sunset Bay. Choose **Game options → Choose track and mode** to change tracks, tune the kart, or start a Time Trial. Boostball and Party Planet open in practice. Choose **Friends** on a multiplayer game card to select it in your party.
+Sunset Circuit opens a quick race on the expanded Sunset Bay. Choose **Game options → Choose track and mode** for all four courses, graphics settings, or Time Trial. **Balanced** caps render resolution and uses simple contact shadows. **Lightweight** uses a Canvas chase camera. **High detail** enables dynamic shadows. The graphics setting saves in this browser.
+
+Expanded solo circuits have separate local times and ghosts. Choose **Classic circuits** in the garage to race the original layouts with your existing times and community boards. Online races use the classic layouts with the new graphics.
+
+Boostball and Party Planet open in practice. Choose **Friends** on a multiplayer game card to select it in your party.
 
 Choose **Daily puzzle** in Tile Shift to solve the same board as other players for that UTC date. The regular puzzle modes contribute to Tile Shift leaderboards. **Game options** also includes single-round Party Planet practice, Cloudbound checkpoint practice, and three untimed Boostball drills.
 

@@ -2,6 +2,7 @@ import {
   HANDLING_VERSION,
   TRACK_IDS,
   type TrackId,
+  type TrackLayout,
   type TourResult,
   type GhostFrame,
   type RaceMode,
@@ -148,20 +149,25 @@ export function recordTour(
   return next;
 }
 export class TourRepository {
+  private readonly key;
   constructor(
     private storage: Storage,
-    private owner = "guest",
-  ) {}
+    owner = "guest",
+    layout: TrackLayout = "classic",
+  ) {
+    this.key =
+      layout === "classic"
+        ? "oa-tour-v3:" + owner
+        : "oa-expanded-tour-v3:" + owner;
+  }
   load() {
     try {
-      return parseCareer(
-        JSON.parse(this.storage.getItem("oa-tour-v3:" + this.owner) || "null"),
-      );
+      return parseCareer(JSON.parse(this.storage.getItem(this.key) || "null"));
     } catch {
       return emptyCareer();
     }
   }
   save(career: TourCareer) {
-    this.storage.setItem("oa-tour-v3:" + this.owner, JSON.stringify(career));
+    this.storage.setItem(this.key, JSON.stringify(career));
   }
 }

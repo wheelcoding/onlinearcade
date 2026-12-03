@@ -5,10 +5,14 @@ import {
   trackPose,
   projectToTrack,
   advanceCheckpoint,
+  CLASSIC_BOOST_PADS,
   CHECKPOINTS,
+  RACING_RULES_VERSION,
+  TOUR_RACING_RULES_VERSION,
   type TrackId,
   type Point3,
   type RaceResult,
+  type TrackLayout,
 } from "./racing";
 export const HANDLING_VERSION = 3;
 export const FIXED_STEP = 1 / 60;
@@ -102,12 +106,23 @@ export const MEDAL_TIMES: Record<TrackId, number> = {
   "ember-canyon": 65000,
   "midnight-harbor": 65000,
 };
-export function trialMedal(track: TrackId, time: number): 0 | 1 | 2 | 3 {
-  return time <= MEDAL_TIMES[track]
+export const TOUR_MEDAL_TIMES: Record<TrackId, number> = {
+  "sunset-bay": 70000,
+  "alpine-pass": 84000,
+  "ember-canyon": 86000,
+  "midnight-harbor": 88000,
+};
+export function trialMedal(
+  track: TrackId,
+  time: number,
+  layout: TrackLayout = "classic",
+): 0 | 1 | 2 | 3 {
+  const gold = (layout === "tour" ? TOUR_MEDAL_TIMES : MEDAL_TIMES)[track];
+  return time <= gold
     ? 3
-    : time <= MEDAL_TIMES[track] * 1.15
+    : time <= gold * 1.15
       ? 2
-      : time <= MEDAL_TIMES[track] * 1.35
+      : time <= gold * 1.35
         ? 1
         : 0;
 }
@@ -135,6 +150,7 @@ export class RaceSimulation {
   readonly cars: Vehicle[];
   readonly mode: RaceMode;
   readonly difficulty: RaceDifficulty;
+  readonly layout: TrackLayout;
   playerId = 0;
   time = 0;
   countdown = 3;
@@ -150,8 +166,10 @@ export class RaceSimulation {
     difficulty: RaceDifficulty = "rookie",
     color = "#f4a05f",
     readonly humans?: readonly { name: string; color: string }[],
+    layout: TrackLayout = "classic",
   ) {
-    this.track = getTrack(trackId);
+    this.layout = humans ? "classic" : layout;
+    this.track = getTrack(trackId, this.layout);
     this.samples = sampleTrack(this.track);
     this.length = trackLength(this.samples);
     this.mode = mode;
@@ -507,10 +525,17 @@ export class RaceSimulation {
       car.driftCharge = 0;
       car.turbo = 0;
     }
+    const goingForward = car.vx * after.tx + car.vz * after.tz;
     if (
       !off &&
       car.padCooldown <= 0 &&
-      [0.18, 0.6].some((p) => Math.abs(after.progress - p) < 0.008)
+      (this.layout === "classic" ||
+        (goingForward > 2 && after.distance < this.track.width * 0.4)) &&
+      (this.track.boostPads ?? CLASSIC_BOOST_PADS).some(
+        (p) =>
+          Math.abs(after.progress - p) <
+          (this.layout === "tour" ? 3.6 / this.length : 0.008),
+      )
     ) {
       car.padCooldown = 1.3;
       car.turbo = Math.max(car.turbo, 0.8);
@@ -518,7 +543,6 @@ export class RaceSimulation {
     }
     car.speed = car.vx * Math.sin(car.heading) + car.vz * Math.cos(car.heading);
     car.maxSpeed = Math.max(car.maxSpeed, Math.hypot(car.vx, car.vz));
-    const goingForward = car.vx * after.tx + car.vz * after.tz;
     car.wrongWay =
       goingForward < -2
         ? car.wrongWay + dt
@@ -624,7 +648,10 @@ export class RaceSimulation {
       place,
       result: {
         trackId: this.track.id,
-        rulesVersion: 2,
+        rulesVersion:
+          this.layout === "tour"
+            ? TOUR_RACING_RULES_VERSION
+            : RACING_RULES_VERSION,
         durationMs,
         bestLapMs: Math.min(...car.lapTimes),
         score,
@@ -643,7 +670,7 @@ export class RaceSimulation {
               : place === 3
                 ? 1
                 : 0
-          : trialMedal(this.track.id, durationMs),
+          : trialMedal(this.track.id, durationMs, this.layout),
     };
   }
 }

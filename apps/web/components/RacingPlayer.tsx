@@ -4,11 +4,14 @@ import dynamic from "next/dynamic";
 import {
   TRACKS,
   MEDAL_TIMES,
+  TOUR_TRACKS,
+  TOUR_MEDAL_TIMES,
   getTrack,
   sampleTrack,
   trackLength,
   saveRaceResult,
   type TrackId,
+  type TrackLayout,
   type TourResult,
   type RaceMode,
   type RaceDifficulty,
@@ -16,6 +19,7 @@ import {
 } from "@onlinearcade/core";
 import type { GameControl } from "./games/PhaserArcade";
 import type { RaceHud } from "./games/KartCircuit";
+import type { RaceQuality } from "./games/race-renderer";
 import { useAccount } from "./account/AccountProvider";
 import TrackMap from "./games/TrackMap";
 import { Pause, Play } from "lucide-react";
@@ -38,6 +42,7 @@ import {
 } from "../lib/racing-career";
 import { createRaceAudio, type RaceAudio } from "../lib/race-audio";
 const Kart = dynamic(() => import("./games/KartCircuit"), { ssr: false });
+const graphicsKey = "oa-sunset-graphics";
 const initialHud: RaceHud = {
   speed: 0,
   lap: 1,
@@ -47,6 +52,7 @@ const initialHud: RaceHud = {
   lastLapMs: 0,
   boost: 100,
   progress: 0,
+  sector: "",
   x: 70,
   z: 0,
   countdown: 3,
@@ -74,9 +80,10 @@ export default function RacingPlayer({
   onScore: (score: number) => void;
 }) {
   const cloud = useAccount();
+  const [layout, setLayout] = useState<TrackLayout>("tour");
   const [selected, setSelected] = useState<TrackId>("sunset-bay"),
     [racing, setRacing] = useState(true),
-    [quality, setQuality] = useState<"balanced" | "high">("balanced"),
+    [quality, setQuality] = useState<RaceQuality>("balanced"),
     [localRecords, setRecords] = useState<RaceRecords>({}),
     [race, setRace] = useState(initialHud),
     [hud, setHud] = useState({
@@ -91,22 +98,40 @@ export default function RacingPlayer({
     [isBest, setIsBest] = useState(false);
   const [mode, setMode] = useState<RaceMode>("grand-prix");
   const [difficulty, setDifficulty] = useState<RaceDifficulty>("rookie");
-  const [career, setCareer] = useState(emptyCareer);
+  const [careers, setCareers] = useState(() => ({
+    classic: emptyCareer(),
+    tour: emptyCareer(),
+  }));
+  const career = careers[layout];
   const [line, setLine] = useState(true);
   const [muted, setMuted] = useGameSound();
   const [audio, setAudio] = useState<RaceAudio | null>(null);
   useEffect(() => {
     try {
-      setCareer(
-        new TourRepository(localStorage, cloud.user?.id || "guest").load(),
-      );
+      const owner = cloud.user?.id || "guest";
+      setCareers({
+        classic: new TourRepository(localStorage, owner, "classic").load(),
+        tour: new TourRepository(localStorage, owner, "tour").load(),
+      });
     } catch {
-      setCareer(emptyCareer());
+      setCareers({ classic: emptyCareer(), tour: emptyCareer() });
       setNotice(
         "Browser storage is unavailable; career progress lasts for this visit only.",
       );
     }
   }, [cloud.user?.id]);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(graphicsKey);
+      if (saved === "high" || saved === "lightweight") setQuality(saved);
+    } catch {}
+  }, []);
+  function updateGraphics(value: RaceQuality) {
+    setQuality(value);
+    try {
+      localStorage.setItem(graphicsKey, value);
+    } catch {}
+  }
   useEffect(() => {
     const sound = createRaceAudio();
     setAudio(sound);
@@ -116,9 +141,11 @@ export default function RacingPlayer({
     audio?.setMuted(muted);
   }, [audio, muted]);
   function storeCareer(next: typeof career) {
-    setCareer(next);
+    setCareers((current) => ({ ...current, [layout]: next }));
     try {
-      new TourRepository(localStorage, cloud.user?.id || "guest").save(next);
+      new TourRepository(localStorage, cloud.user?.id || "guest", layout).save(
+        next,
+      );
     } catch {
       setNotice(
         "Browser storage is unavailable; career progress lasts for this visit only.",
@@ -129,10 +156,24 @@ export default function RacingPlayer({
   const paint = PAINTS.find((p) => p.id === career.paint) || PAINTS[0];
   const control = useRef<GameControl | null>(null);
   const records = cloud.user ? cloud.raceRecords : localRecords;
-  const track = getTrack(selected),
+  const courses = layout === "tour" ? TOUR_TRACKS : TRACKS;
+  const lengths = useMemo(
+    () =>
+      new Map(
+        courses.map((course) => [
+          course.id,
+          Math.round(trackLength(sampleTrack(course))),
+        ]),
+      ),
+    [courses],
+  );
+  const track = getTrack(selected, layout),
     record = records[selected],
     samples = useMemo(() => sampleTrack(track), [track]),
-    elevations = samples.map((p) => p.y);
+    elevationChange = useMemo(() => {
+      const elevations = samples.map((p) => p.y);
+      return Math.round(Math.max(...elevations) - Math.min(...elevations));
+    }, [samples]);
   useEffect(() => {
     try {
       setRecords(new BrowserRaceRepository(localStorage).load());
@@ -177,7 +218,7 @@ export default function RacingPlayer({
           career.records[value.result.trackId]![mode]!.bestTimeMs,
     );
     storeCareer(recordTour(career, value, replay));
-    if (value.mode !== "time-trial") return;
+    if (value.mode !== "time-trial" || layout !== "classic") return;
     if (cloud.user) {
       cloud.submitRace(value.result);
       return;
@@ -259,6 +300,20 @@ export default function RacingPlayer({
           <h1>Sunset Circuit</h1>
           <div className="race-garage">
             <div className="tour-setup">
+              <label>
+                Course layouts
+                <select
+                  value={layout}
+                  onChange={(event) =>
+                    setLayout(
+                      event.target.value === "classic" ? "classic" : "tour",
+                    )
+                  }
+                >
+                  <option value="tour">Expanded circuits</option>
+                  <option value="classic">Classic circuits</option>
+                </select>
+              </label>
               <div className="mode-picker" aria-label="Race mode">
                 {(["grand-prix", "time-trial"] as const).map((m) => (
                   <button
@@ -316,7 +371,7 @@ export default function RacingPlayer({
               </div>
             </div>
             <div className="track-grid">
-              {TRACKS.map((t) => (
+              {courses.map((t) => (
                 <button
                   key={t.id}
                   className={`track-card biome-${t.biome} ${selected === t.id ? "selected" : ""}`}
@@ -345,9 +400,7 @@ export default function RacingPlayer({
                     </h4>
                     <p>{t.subtitle}</p>
                     <div className="track-record-line">
-                      <span>
-                        {Math.round(trackLength(sampleTrack(t)))} m / lap
-                      </span>
+                      <span>{lengths.get(t.id)} m / lap</span>
                       <strong>
                         {career.records[t.id]?.[mode]
                           ? `${"★".repeat(career.records[t.id]![mode]!.medal)} ${formatRaceTime(career.records[t.id]![mode]!.bestTimeMs)}`
@@ -363,16 +416,15 @@ export default function RacingPlayer({
                 <span className="eyebrow">YOUR NEXT DESTINATION</span>
                 <h3>{track.name}</h3>
                 <p>
-                  {Math.round(trackLength(samples))} m / lap <i>·</i>{" "}
-                  {Math.round(
-                    Math.max(...elevations) - Math.min(...elevations),
-                  )}{" "}
-                  m elevation change <i>·</i> 3 laps
+                  {lengths.get(track.id)} m / lap <i>·</i> {elevationChange} m
+                  elevation change <i>·</i> 3 laps
                 </p>
-                <small>
-                  Best race {formatRaceTime(record?.bestTimeMs || 0)} <i>·</i>{" "}
-                  Best lap {formatRaceTime(record?.bestLapMs || 0)}
-                </small>
+                {layout === "classic" && record && (
+                  <small>
+                    Best race {formatRaceTime(record.bestTimeMs)} <i>·</i> Best
+                    lap {formatRaceTime(record.bestLapMs)}
+                  </small>
+                )}
               </div>
               <div className="race-launch-actions">
                 <label>
@@ -380,11 +432,12 @@ export default function RacingPlayer({
                   <select
                     value={quality}
                     onChange={(e) =>
-                      setQuality(e.target.value as "balanced" | "high")
+                      updateGraphics(e.target.value as RaceQuality)
                     }
                   >
                     <option value="balanced">Balanced</option>
                     <option value="high">High detail</option>
+                    <option value="lightweight">Lightweight</option>
                   </select>
                 </label>
                 <button className="primary" onClick={start}>
@@ -403,7 +456,11 @@ export default function RacingPlayer({
                   <b key={label}>
                     {label}{" "}
                     <em>
-                      {formatRaceTime(MEDAL_TIMES[selected] * Number(factor))}
+                      {formatRaceTime(
+                        (layout === "tour" ? TOUR_MEDAL_TIMES : MEDAL_TIMES)[
+                          selected
+                        ] * Number(factor),
+                      )}
                     </em>
                   </b>
                 ))}
@@ -429,11 +486,11 @@ export default function RacingPlayer({
               Racing line & braking hints
             </label>
             <p className="race-local-note">
-              Grand Prix career, paints, and ghosts are saved on this browser.
-              Time Trial times{" "}
-              {cloud.user
-                ? "sync to your account as unverified community records."
-                : "stay local; sign in from My profile for cross-device records."}
+              {layout === "tour"
+                ? "Expanded circuits save times and ghosts on this browser. Classic circuits use the community leaderboards."
+                : cloud.user
+                  ? "Classic Time Trial times sync to your account. Ghosts and Grand Prix progress save on this browser."
+                  : "Sign in to sync Classic Time Trial times across devices. Ghosts and Grand Prix progress save on this browser."}
             </p>
           </div>
         </>
@@ -443,6 +500,7 @@ export default function RacingPlayer({
             <Kart
               gameId="sunset-circuit"
               trackId={selected}
+              layout={layout}
               quality={quality}
               onScore={onScore}
               onHud={setHud}
@@ -466,7 +524,7 @@ export default function RacingPlayer({
             />
             <div className="race-top-hud">
               <div className="race-lap-badge">
-                <small>{track.name}</small>
+                <small>{race.sector || track.name}</small>
                 <strong>
                   LAP {race.lap}
                   <span> / 3</span>

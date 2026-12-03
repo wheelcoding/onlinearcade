@@ -88,11 +88,18 @@ test("tour career is isolated by account and guest, corrupt storage recovers", (
   } as unknown as Storage;
   const a = new TourRepository(storage, "alice"),
     b = new TourRepository(storage, "bob"),
-    guest = new TourRepository(storage);
+    guest = new TourRepository(storage),
+    expanded = new TourRepository(storage, "alice", "tour");
   a.save(recordTour(emptyCareer(), result, replay));
   assert.ok(a.load().ghosts["sunset-bay"]);
   assert.deepEqual(b.load(), emptyCareer());
   assert.deepEqual(guest.load(), emptyCareer());
+  assert.deepEqual(expanded.load(), emptyCareer());
+  expanded.save(
+    recordTour(emptyCareer(), { ...result, mode: "grand-prix" }, null),
+  );
+  assert.equal(expanded.load().records["sunset-bay"]?.["grand-prix"]?.runs, 1);
+  assert.equal(a.load().records["sunset-bay"]?.["grand-prix"], undefined);
   map.set("oa-tour-v3:alice", "bad JSON");
   assert.deepEqual(a.load(), emptyCareer());
 });
