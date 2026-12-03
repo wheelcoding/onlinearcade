@@ -303,6 +303,7 @@ export default function RacingPlayer({
               <label>
                 Course layouts
                 <select
+                  aria-label="Course layouts"
                   value={layout}
                   onChange={(event) =>
                     setLayout(
@@ -430,6 +431,7 @@ export default function RacingPlayer({
                 <label>
                   Graphics
                   <select
+                    aria-label="Graphics"
                     value={quality}
                     onChange={(e) =>
                       updateGraphics(e.target.value as RaceQuality)

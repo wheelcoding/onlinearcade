@@ -221,8 +221,8 @@ export function createRacingWorld(
     ctx.fillStyle = color;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = "900 82px Arial";
-    ctx.fillText(text.toUpperCase(), 512, 138, 940);
+    ctx.font = "900 136px Arial";
+    ctx.fillText(text.toUpperCase(), 512, 138, 930);
     const texture = new T.CanvasTexture(canvas);
     texture.colorSpace = T.SRGBColorSpace;
     const mesh = object(
@@ -804,12 +804,38 @@ export function createRacingWorld(
   }
   const moving: T.Object3D[] = [];
   if (track.biome === "coast") {
+    const waveTile = document.createElement("canvas");
+    waveTile.width = waveTile.height = 128;
+    const waves = waveTile.getContext("2d")!;
+    waves.fillStyle = "#527f8b";
+    waves.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 46; i++) {
+      const x = (i * 91) % 128,
+        z = (i * 73) % 128,
+        width = 5 + ((i * 7) % 24);
+      waves.strokeStyle = i % 5 === 0 ? "#b6d9cf68" : "#9fcdc743";
+      for (const offset of [0, -128]) {
+        waves.beginPath();
+        waves.moveTo(x + offset, z);
+        waves.quadraticCurveTo(
+          x + offset + width * 0.5,
+          z - 1.8,
+          x + offset + width,
+          z,
+        );
+        waves.stroke();
+      }
+    }
+    const waveMap = new T.CanvasTexture(waveTile);
+    waveMap.colorSpace = T.SRGBColorSpace;
+    waveMap.wrapS = waveMap.wrapT = T.RepeatWrapping;
+    waveMap.repeat.set(18, 30);
     const water = object(
       new T.PlaneGeometry(500, 900),
       new T.MeshStandardMaterial({
-        color: "#638f9e",
-        metalness: 0.45,
-        roughness: 0.3,
+        map: waveMap,
+        metalness: 0.12,
+        roughness: 0.48,
       }),
       shoreline + 250,
       -1.65,
